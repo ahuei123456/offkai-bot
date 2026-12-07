@@ -32,7 +32,7 @@ build-backend = "hatchling.build"
 [dependency-groups]
 dev = [
     "ty",
-    "pytest>=8.3.5",
+    "pytest>=9.0.3",
     "ruff>=0.15.0",
     "pytest-asyncio>=0.23.0",
     "prek>=0.3.1",
