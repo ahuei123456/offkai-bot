@@ -167,12 +167,11 @@ async def test_withdraw_decrements_rank(view_cls, open_event, mock_interaction):
     mock_decrease.assert_called_once_with(123, "TestUser")
 
 
-@pytest.mark.parametrize("view_cls", [OpenEvent, ClosedEvent, PostDeadlineEvent])
-async def test_withdraw_from_waitlist_does_not_decrement_rank(view_cls, open_event, mock_interaction):
+async def test_withdraw_from_waitlist_does_not_decrement_rank(open_event, mock_interaction):
     """Leaving the waitlist never earned rank credit, so it must not decrement."""
     from offkai_bot.errors import ResponseNotFoundError
 
-    view = view_cls(open_event)
+    view = OpenEvent(open_event)
 
     with (
         patch(

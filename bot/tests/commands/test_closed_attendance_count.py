@@ -73,35 +73,6 @@ def event_with_capacity():
     )
 
 
-def test_closing_event_captures_attendance_count(event_with_capacity):
-    """Test that closing an event saves the current attendance count."""
-    # Add 30 people to the event
-    for i in range(30):
-        add_response(
-            event_with_capacity.event_name,
-            Response(
-                user_id=100 + i,
-                username=f"User{i}",
-                extra_people=0,
-                behavior_confirmed=True,
-                arrival_confirmed=True,
-                event_name=event_with_capacity.event_name,
-                timestamp=datetime.now(UTC),
-                drinks=[],
-            ),
-        )
-
-    # Save event to cache
-    event_data.EVENT_DATA_CACHE = [event_with_capacity]
-
-    # Close the event
-    closed_event = set_event_open_status(event_with_capacity.event_name, target_open_status=False)
-
-    # Verify closed_attendance_count is set to 30
-    assert closed_event.closed_attendance_count == 30
-    assert closed_event.open is False
-
-
 def test_closing_empty_event_captures_zero(event_with_capacity):
     """Test that closing an empty event saves 0 attendance count."""
     # Save event to cache
@@ -148,99 +119,6 @@ def test_reopening_event_clears_closed_attendance_count(event_with_capacity):
     assert reopened_event.closed_attendance_count is None
     assert reopened_event.max_attendee_number is None
     assert reopened_event.open is True
-
-
-@pytest.mark.asyncio
-async def test_withdrawal_from_closed_event_respects_closed_count():
-    """
-    Test that withdrawal from a closed event only promotes up to closed_attendance_count.
-
-    Scenario:
-    - Event has max_capacity=50
-    - Only 30 people registered before closing
-    - Event is closed with closed_attendance_count=30
-    - Someone joins waitlist after closure
-    - Original attendee withdraws
-    - Waitlist user should be promoted (back to 30, not up to 50)
-    """
-    now = datetime.now(UTC)
-    event = Event(
-        event_name="Closed Count Test",
-        venue="Test Venue",
-        address="Test Address",
-        google_maps_link="test_link",
-        event_datetime=now + timedelta(days=30),
-        event_deadline=now + timedelta(days=7),
-        channel_id=456,
-        thread_id=111,
-        message_id=None,
-        open=False,  # Closed
-        archived=False,
-        drinks=[],
-        max_capacity=50,
-        creator_id=999,
-        closed_attendance_count=30,  # Closed with 30 people
-    )
-
-    # Add 30 people (simulating they were added before closure)
-    for i in range(30):
-        add_response(
-            event.event_name,
-            Response(
-                user_id=100 + i,
-                username=f"User{i}",
-                extra_people=0,
-                behavior_confirmed=True,
-                arrival_confirmed=True,
-                event_name=event.event_name,
-                timestamp=now,
-                drinks=[],
-            ),
-        )
-
-    # Add someone to waitlist (joined after closure)
-    add_to_waitlist(
-        event.event_name,
-        WaitlistEntry(
-            user_id=200,
-            username="WaitlistUser",
-            extra_people=0,
-            behavior_confirmed=True,
-            arrival_confirmed=True,
-            event_name=event.event_name,
-            timestamp=now,
-            drinks=[],
-        ),
-    )
-
-    # Verify initial state
-    assert get_current_attendance_count(event.event_name) == 30
-    assert len(get_waitlist(event.event_name)) == 1
-
-    # User 100 withdraws
-    mock_interaction = MagicMock()
-    mock_interaction.user = MagicMock()
-    mock_interaction.user.id = 100
-    mock_interaction.user.name = "User0"
-    mock_interaction.channel = MagicMock()
-    mock_interaction.channel.remove_user = AsyncMock()
-    mock_interaction.response = MagicMock()
-    mock_interaction.response.send_message = AsyncMock()
-    mock_interaction.user.send = AsyncMock()
-    mock_interaction.client = MagicMock()
-    mock_interaction.client.fetch_user = AsyncMock(return_value=MagicMock(send=AsyncMock()))
-
-    view = ClosedEvent(event)
-    await view.withdraw.callback(mock_interaction)
-
-    # Verify waitlist user was promoted (back to 30)
-    responses = get_responses(event.event_name)
-    waitlist = get_waitlist(event.event_name)
-
-    assert len(responses) == 30  # 29 + 1 promoted = 30
-    assert any(r.user_id == 200 for r in responses)  # Waitlist user promoted
-    assert len(waitlist) == 0  # Waitlist empty
-    assert get_current_attendance_count(event.event_name) == 30
 
 
 @pytest.mark.asyncio

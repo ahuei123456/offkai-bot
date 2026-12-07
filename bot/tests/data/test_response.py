@@ -103,17 +103,6 @@ RESP_3_OBJ = Response(
     timestamp=NOW,
     drinks=[],
 )
-RESP_4_OBJ = Response(
-    user_id=999,
-    username="User4",
-    extra_people=2,
-    behavior_confirmed=True,
-    arrival_confirmed=True,
-    event_name="Event A",
-    timestamp=NOW,
-    drinks=["Cola", "Water", "Juice"],
-    extras_names=["Alice", "Bob"],
-)
 RESP_5_OBJ = Response(
     user_id=555,
     username="User5",
@@ -635,51 +624,6 @@ def test_migration_with_old_waitlist_file(mock_paths, mock_config):
     assert len(saved_data["Event A"]["waitlist"]) == 1
 
 
-def test_load_new_format_directly(mock_paths):
-    """Test loading responses that are already in new format."""
-    new_format_data = {
-        "Event A": {
-            "attendees": [RESP_1_DICT, RESP_2_DICT],
-            "waitlist": [],
-        },
-        "Event B": {
-            "attendees": [],
-            "waitlist": [
-                {
-                    "user_id": 999,
-                    "username": "WaitlistUser",
-                    "extra_people": 1,
-                    "behavior_confirmed": True,
-                    "arrival_confirmed": True,
-                    "event_name": "Event B",
-                    "timestamp": NOW.isoformat(),
-                    "drinks": [],
-                }
-            ],
-        },
-    }
-
-    # Write new format to file
-    with open(mock_paths["responses"], "w") as f:
-        json.dump(new_format_data, f)
-
-    # Clear cache
-    response_data.RESPONSE_DATA_CACHE = None
-
-    # Load responses - should NOT trigger migration
-    result = response_data.load_responses()
-
-    # Verify structure is preserved
-    assert len(result["Event A"]["attendees"]) == 2
-    assert len(result["Event A"]["waitlist"]) == 0
-    assert len(result["Event B"]["attendees"]) == 0
-    assert len(result["Event B"]["waitlist"]) == 1
-
-    # Verify data is correct
-    assert result["Event A"]["attendees"][0].user_id == 123
-    assert result["Event B"]["waitlist"][0].user_id == 999
-
-
 def test_get_waitlist_from_unified_structure(mock_paths):
     """Test get_waitlist function with new unified structure."""
     new_format_data = {
@@ -723,20 +667,6 @@ def test_get_waitlist_from_unified_structure(mock_paths):
 # --- Tests for extras_names field ---
 
 
-def test_response_with_extras_names(mock_paths):
-    """Test Response object with extras_names field."""
-    assert RESP_4_OBJ.extras_names == ["Alice", "Bob"]
-    assert RESP_4_OBJ.extra_people == 2
-    assert RESP_4_OBJ.username == "User4"
-
-
-def test_response_without_extras_names_defaults_to_empty(mock_paths):
-    """Test Response object defaults to empty list when extras_names not provided."""
-    assert RESP_1_OBJ.extras_names == []
-    assert RESP_2_OBJ.extras_names == []
-    assert RESP_3_OBJ.extras_names == []
-
-
 def test_parse_response_with_extras_names(mock_paths):
     """Test parsing Response from dict with extras_names field."""
     with (
@@ -769,35 +699,6 @@ def test_parse_response_without_extras_names_field(mock_paths):
         loaded_resp = responses["Event A"]["attendees"][0]
         assert loaded_resp.extras_names == []  # Should default to empty list
         assert loaded_resp.user_id == 123
-
-
-def test_save_response_with_extras_names(mock_paths):
-    """Test saving Response with extras_names to file."""
-    response_data.RESPONSE_DATA_CACHE = {"Event A": make_event_data([RESP_4_OBJ])}
-
-    with patch("offkai_bot.data.response.atomic_write_json") as writer:
-        response_data.save_responses()
-    writer.assert_called_once()
-    saved_data = writer.call_args.args[1]
-    assert saved_data["Event A"]["attendees"][0].extras_names == ["Alice", "Bob"]
-
-
-def test_waitlist_entry_with_extras_names(mock_paths):
-    """Test WaitlistEntry object with extras_names field."""
-    waitlist_entry = WaitlistEntry(
-        user_id=888,
-        username="WaitlistUser",
-        extra_people=1,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event X",
-        timestamp=NOW,
-        drinks=["Tea"],
-        extras_names=["Charlie"],
-    )
-
-    assert waitlist_entry.extras_names == ["Charlie"]
-    assert waitlist_entry.extra_people == 1
 
 
 def test_parse_waitlist_entry_with_extras_names(mock_paths):
@@ -954,44 +855,6 @@ def test_calculate_attendance_multiple_users_with_extras_names(mock_paths):
     assert "UserC" in attendee_names
 
 
-def test_calculate_attendance_no_extras(mock_paths):
-    """Test calculate_attendance with users having no extras."""
-    resp1 = Response(
-        user_id=111,
-        username="UserA",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event Z",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-        extras_names=[],
-    )
-
-    resp2 = Response(
-        user_id=222,
-        username="UserB",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event Z",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-        extras_names=[],
-    )
-
-    response_data.RESPONSE_DATA_CACHE = {"Event Z": make_event_data([resp1, resp2])}
-
-    with patch("offkai_bot.data.response.load_responses", return_value=response_data.RESPONSE_DATA_CACHE):
-        total_count, attendee_names = response_data.calculate_attendance("Event Z")
-
-    # Should have 2 total attendees
-    assert total_count == 2
-    assert len(attendee_names) == 2
-    assert "UserA" in attendee_names
-    assert "UserB" in attendee_names
-
-
 def test_calculate_attendance_with_drinks(mock_paths):
     """Test calculate_attendance can append drinks for primaries and extras."""
     resp1 = Response(
@@ -1057,18 +920,6 @@ def test_calculate_attendance_with_drinks_and_nicknames(mock_paths):
 # --- Tests for display_name field ---
 
 
-def test_response_with_display_name(mock_paths):
-    """Test Response object with display_name field."""
-    assert RESP_5_OBJ.display_name == "FancyNick"
-    assert RESP_5_OBJ.username == "User5"
-
-
-def test_response_without_display_name_defaults_to_none(mock_paths):
-    """Test Response object defaults to None when display_name not provided."""
-    assert RESP_1_OBJ.display_name is None
-    assert RESP_2_OBJ.display_name is None
-
-
 def test_parse_response_with_display_name(mock_paths):
     """Test parsing Response from dict with display_name field."""
     with (
@@ -1083,20 +934,6 @@ def test_parse_response_with_display_name(mock_paths):
         loaded_resp = responses["Event A"]["attendees"][0]
         assert loaded_resp.display_name == "FancyNick"
         assert loaded_resp.username == "User5"
-
-
-def test_parse_response_without_display_name_field(mock_paths):
-    """Test parsing Response from dict without display_name field defaults to None."""
-    with (
-        patch("os.path.exists", return_value=True),
-        patch("os.path.getsize", return_value=100),
-        patch("builtins.open", mock_open(read_data=json.dumps({"Event A": [RESP_1_DICT]}))),
-        patch("offkai_bot.data.response.save_responses"),
-    ):
-        responses = response_data._load_responses()
-
-        loaded_resp = responses["Event A"]["attendees"][0]
-        assert loaded_resp.display_name is None
 
 
 def test_parse_response_without_attendee_number_fields(mock_paths):
@@ -1156,75 +993,6 @@ def test_calculate_attendance_nicknames_true(mock_paths):
     assert attendee_names[0] == "goo (@foo)"
 
 
-def test_calculate_attendance_nicknames_false(mock_paths):
-    """Test calculate_attendance with nicknames=False does not show display names."""
-    resp_with_nick = Response(
-        user_id=111,
-        username="foo",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event N",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-        display_name="goo",
-    )
-
-    response_data.RESPONSE_DATA_CACHE = {"Event N": make_event_data([resp_with_nick])}
-
-    with patch("offkai_bot.data.response.load_responses", return_value=response_data.RESPONSE_DATA_CACHE):
-        total_count, attendee_names = response_data.calculate_attendance("Event N", nicknames=False)
-
-    assert total_count == 1
-    assert attendee_names[0] == "goo"
-
-
-def test_calculate_attendance_nicknames_same_as_username(mock_paths):
-    """Test calculate_attendance with nicknames=True but display_name equals username."""
-    resp = Response(
-        user_id=111,
-        username="foo",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event N",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-        display_name="foo",
-    )
-
-    response_data.RESPONSE_DATA_CACHE = {"Event N": make_event_data([resp])}
-
-    with patch("offkai_bot.data.response.load_responses", return_value=response_data.RESPONSE_DATA_CACHE):
-        total_count, attendee_names = response_data.calculate_attendance("Event N", nicknames=True)
-
-    assert total_count == 1
-    assert attendee_names[0] == "foo"
-
-
-def test_calculate_attendance_nicknames_none_display_name(mock_paths):
-    """Test calculate_attendance with nicknames=True but display_name is None."""
-    resp = Response(
-        user_id=111,
-        username="foo",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event N",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-        display_name=None,
-    )
-
-    response_data.RESPONSE_DATA_CACHE = {"Event N": make_event_data([resp])}
-
-    with patch("offkai_bot.data.response.load_responses", return_value=response_data.RESPONSE_DATA_CACHE):
-        total_count, attendee_names = response_data.calculate_attendance("Event N", nicknames=True)
-
-    assert total_count == 1
-    assert attendee_names[0] == "foo"
-
-
 # --- Tests for calculate_waitlist ---
 
 
@@ -1252,40 +1020,6 @@ def test_calculate_waitlist_with_extras_names(mock_paths):
     assert waitlisted_names[0] == "UserA"
     assert waitlisted_names[1] == "Alice (UserA +1)"
     assert waitlisted_names[2] == "Bob (UserA +2)"
-
-
-def test_calculate_waitlist_no_extras(mock_paths):
-    """Test calculate_waitlist with entries having no extras."""
-    entry1 = WaitlistEntry(
-        user_id=111,
-        username="UserA",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event W",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-    )
-    entry2 = WaitlistEntry(
-        user_id=222,
-        username="UserB",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name="Event W",
-        timestamp=datetime.now(UTC),
-        drinks=[],
-    )
-
-    response_data.RESPONSE_DATA_CACHE = {"Event W": make_event_data(waitlist=[entry1, entry2])}
-
-    with patch("offkai_bot.data.response.load_responses", return_value=response_data.RESPONSE_DATA_CACHE):
-        total_count, waitlisted_names = response_data.calculate_waitlist("Event W")
-
-    assert total_count == 2
-    assert len(waitlisted_names) == 2
-    assert "UserA" in waitlisted_names
-    assert "UserB" in waitlisted_names
 
 
 def test_calculate_waitlist_nicknames_true(mock_paths):

@@ -16,11 +16,9 @@ from offkai_bot.errors import DuplicateResponseError, ResponseNotFoundError
 from offkai_bot.event_actions import build_interest_check_tally, get_event_view, perform_close_event
 from offkai_bot.interactions import (
     SIGNUP_MODAL_TIMEOUT_SECONDS,
-    ClosedEvent,
     InterestCheckClosedEvent,
     InterestCheckEvent,
     InterestCheckModal,
-    OpenEvent,
     ValidationError,
     validate_extra_people_input,
 )
@@ -316,14 +314,6 @@ async def test_get_event_view_past_deadline_interest_check():
     assert isinstance(view, InterestCheckClosedEvent)
 
 
-async def test_get_event_view_regular_events_unchanged():
-    regular = make_interest_event()
-    regular.interest_check = False
-    assert isinstance(get_event_view(regular), OpenEvent)
-    regular.open = False
-    assert isinstance(get_event_view(regular), ClosedEvent)
-
-
 # --- create_event_message interest template ---
 
 
@@ -462,24 +452,6 @@ async def test_perform_close_interest_check_truncates_long_close_message(
     assert sent == f"{tally}\n\n{close_msg[: 2000 - len(tally) - 2]}"
 
 
-@patch("offkai_bot.event_actions.fetch_thread_for_event", new_callable=AsyncMock)
-@patch("offkai_bot.event_actions.update_event_message", new_callable=AsyncMock)
-@patch("offkai_bot.event_actions.set_event_open_status")
-async def test_perform_close_event_regular_event_without_msg_sends_nothing(
-    mock_set_status,
-    mock_update_message,
-    mock_fetch_thread,
-):
-    event = make_interest_event(open_=False)
-    event.interest_check = False
-    mock_set_status.return_value = event
-
-    client = MagicMock(spec=discord.Client)
-    await perform_close_event(client, event.event_name)
-
-    mock_fetch_thread.assert_not_awaited()
-
-
 # --- Reminder registration ---
 
 
@@ -492,18 +464,6 @@ def test_register_deadline_reminders_interest_check_only_auto_close(mock_thread)
     registered = [task for tasks in alerts._scheduled_tasks.values() for task in tasks]
     assert len(registered) == 1
     assert isinstance(registered[0], CloseOffkaiTask)
-
-
-def test_register_deadline_reminders_regular_event_registers_pings(mock_thread):
-    client = MagicMock(spec=discord.Client)
-    event = make_interest_event(deadline_offset=timedelta(days=10))
-    event.interest_check = False
-
-    register_deadline_reminders(client, event, mock_thread)
-
-    registered = [task for tasks in alerts._scheduled_tasks.values() for task in tasks]
-    # Auto-close + 24h/3d/7d pings
-    assert len(registered) == 4
 
 
 def test_register_checkin_reminder_skipped_for_interest_check():

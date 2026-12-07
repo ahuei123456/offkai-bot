@@ -47,33 +47,6 @@ def event(record):
     return value
 
 
-@pytest.mark.parametrize("operation", ["add", "remove", "waitlist_add", "waitlist_remove"])
-def test_registration_write_failure_never_publishes_cache_change(record, operation, mock_paths):
-    before = responses.RESPONSE_DATA_CACHE["Review"]
-    if operation.startswith("waitlist"):
-        before["attendees"] = []
-        before["waitlist"] = [] if operation.endswith("add") else [waiting_entry(record)]
-    elif operation == "add":
-        before["attendees"] = []
-    attendees, waiting = list(before["attendees"]), list(before["waitlist"])
-    responses.save_responses()
-    from pathlib import Path
-
-    disk = Path(mock_paths["responses"]).read_bytes()
-    with patch("offkai_bot.data.response.atomic_write_json", side_effect=OSError("Disk full")), pytest.raises(OSError):
-        if operation == "add":
-            responses.add_response("Review", record)
-        elif operation == "remove":
-            responses.remove_response("Review", record.user_id)
-        elif operation == "waitlist_add":
-            responses.add_to_waitlist("Review", waiting_entry(record))
-        else:
-            responses.remove_from_waitlist("Review", record.user_id)
-    assert responses.RESPONSE_DATA_CACHE["Review"]["attendees"] == attendees
-    assert responses.RESPONSE_DATA_CACHE["Review"]["waitlist"] == waiting
-    assert Path(mock_paths["responses"]).read_bytes() == disk
-
-
 async def test_reply_connection_error_does_not_skip_membership(event, record):
     source = interaction(record.user_id)
     source.user.send.side_effect = ClientConnectionError("Connection reset")

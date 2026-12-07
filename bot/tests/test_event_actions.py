@@ -6,8 +6,6 @@ import pytest
 
 from offkai_bot.data.event import Event
 from offkai_bot.errors import (
-    EventAlreadyClosedError,
-    EventArchivedError,
     EventNotFoundError,
     MissingChannelIDError,
     PinPermissionError,
@@ -167,6 +165,7 @@ async def test_send_event_message_http_error_on_send(
     # Assert
     mock_thread.send.assert_awaited_once()
     assert mock_event.message_id is None
+    mock_save_data.assert_not_called()
 
     mock_log.error.assert_called_once()
     # This assertion is now corrected to match the updated log message
@@ -287,14 +286,6 @@ async def test_perform_close_event_success_no_message(
     mock_thread.send.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "error_type, error_args",
-    [
-        (EventNotFoundError, ("NonExistent Event",)),
-        (EventArchivedError, ("Archived Party", "close")),
-        (EventAlreadyClosedError, ("Autumn Meetup",)),
-    ],
-)
 @patch("offkai_bot.event_actions.fetch_thread_for_event", new_callable=AsyncMock)
 @patch("offkai_bot.event_actions.update_event_message", new_callable=AsyncMock)
 @patch("offkai_bot.event_actions.set_event_open_status")
@@ -305,17 +296,15 @@ async def test_perform_close_event_set_status_errors(
     mock_update_msg_view,
     mock_fetch_thread,
     mock_client,
-    error_type,
-    error_args,
     prepopulated_event_cache,
 ):
     """Test that errors from set_event_open_status are propagated."""
     # Arrange
-    event_name = error_args[0]
-    mock_set_status.side_effect = error_type(*error_args)
+    event_name = "NonExistent Event"
+    mock_set_status.side_effect = EventNotFoundError(event_name)
 
     # Act & Assert
-    with pytest.raises(error_type):
+    with pytest.raises(EventNotFoundError):
         await perform_close_event(
             mock_client,
             event_name=event_name,

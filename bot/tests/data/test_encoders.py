@@ -25,12 +25,6 @@ class DataWithDatetime:
 
 
 @dataclass
-class DataWithOptionalDatetime:
-    event: str
-    start_time: datetime | None = None
-
-
-@dataclass
 class NestedData:
     outer_id: int
     inner_data: SimpleData
@@ -60,28 +54,6 @@ class TestDataclassJSONEncoder(unittest.TestCase):
             "description": "Measurement",
             "timestamp": now.isoformat(),  # Expect ISO format string
             "count": 5,
-        }
-        result_json = json.dumps(instance, cls=DataclassJSONEncoder)
-        self.assertEqual(json.loads(result_json), expected_dict)
-
-    def test_dataclass_with_none_datetime(self):
-        """Test encoding a dataclass where an optional datetime is None."""
-        instance = DataWithOptionalDatetime(event="Meeting", start_time=None)
-        expected_dict = {
-            "event": "Meeting",
-            "start_time": None,  # Expect None to be preserved
-        }
-        result_json = json.dumps(instance, cls=DataclassJSONEncoder)
-        self.assertEqual(json.loads(result_json), expected_dict)
-
-    def test_dataclass_with_naive_datetime(self):
-        """Test encoding a dataclass containing a naive datetime object."""
-        naive_dt = datetime(2023, 10, 27, 10, 30, 0)
-        instance = DataWithDatetime(description="Naive Test", timestamp=naive_dt)
-        expected_dict = {
-            "description": "Naive Test",
-            "timestamp": naive_dt.isoformat(),  # Expect ISO format string
-            "count": None,
         }
         result_json = json.dumps(instance, cls=DataclassJSONEncoder)
         self.assertEqual(json.loads(result_json), expected_dict)

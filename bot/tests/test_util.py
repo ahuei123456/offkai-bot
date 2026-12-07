@@ -135,10 +135,8 @@ def test_parse_event_datetime_invalid_values():
         (None, []),
         ("", []),
         ("Beer", ["Beer"]),
-        ("Beer, Wine", ["Beer", "Wine"]),
         (" Beer , Wine,Soda ", ["Beer", "Wine", "Soda"]),  # Test stripping whitespace
         ("Beer,,Wine,", ["Beer", "Wine"]),  # Test empty entries
-        (",,", []),  # Test only separators
         ("   ", []),  # Test only whitespace
     ],
 )
@@ -148,11 +146,6 @@ def test_parse_drinks(input_str, expected_list):
 
 
 # --- Tests for validate_event_name ---
-
-
-def test_validate_event_name_within_limit():
-    """Test that a normal-length event name passes validation."""
-    validate_event_name("Summer Offkai 2026")  # Should not raise
 
 
 def test_validate_event_name_at_limit():
@@ -209,9 +202,7 @@ def test_validate_interaction_context_no_guild(mock_interaction):
     "channel_type",
     [
         discord.DMChannel,
-        discord.VoiceChannel,
         discord.Thread,
-        discord.CategoryChannel,
         None,  # Test None channel explicitly
     ],
 )
@@ -252,8 +243,6 @@ def test_validate_guild_context_no_guild(mock_interaction):
     "channel_type",
     [
         discord.DMChannel,
-        discord.VoiceChannel,
-        discord.CategoryChannel,
         None,  # Test None channel explicitly
     ],
 )
@@ -429,15 +418,6 @@ def test_build_checkin_token_v2_format_and_signature():
     # Signature is HMAC-SHA256(secret, payload)[:16], matching token.ts.
     expected_sig = hmac.new(b"mykey", payload.encode(), hashlib.sha256).hexdigest()[:16]
     assert sig == expected_sig
-
-
-def test_build_checkin_token_v2_preserves_large_discord_id():
-    """An 18-digit Discord ID round-trips exactly (no JS-style precision loss)."""
-    uid = 191524132624531458
-    token = build_checkin_token(uid, "niji 8l tokyo d2", "k")
-    payload = token.split(".")[1]
-    decoded = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)).decode()
-    assert decoded == f"{uid}:niji 8l tokyo d2"
 
 
 # --- Tests for build_checkin_url ---

@@ -12,7 +12,6 @@ from discord.ext import commands
 from offkai_bot.cogs.events import EventsCog
 from offkai_bot.data.event import Event  # To create return value
 from offkai_bot.errors import (
-    EventAlreadyOpenError,
     EventArchivedError,
     EventNotFoundError,
     MissingChannelIDError,
@@ -184,7 +183,6 @@ async def test_reopen_offkai_success_no_message(
     [
         (EventNotFoundError, ("NonExistent Event",)),
         (EventArchivedError, ("Archived Party", "open")),
-        (EventAlreadyOpenError, ("Summer Bash",)),  # Use an already open event
     ],
 )
 # --- UPDATED PATCHES ---

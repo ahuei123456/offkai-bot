@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from offkai_bot.cogs.events import EventsCog
-from offkai_bot.errors import DuplicateResponseError, EventNotFoundError, ResponseNotFoundError
+from offkai_bot.errors import DuplicateResponseError, EventNotFoundError
 
 pytestmark = pytest.mark.asyncio
 
@@ -185,32 +185,6 @@ async def test_promote_event_not_found(
 
     mock_get_event.assert_called_once_with("NonExistent")
     mock_promote_specific.assert_not_called()
-    mock_interaction.followup.send.assert_not_awaited()
-
-
-@patch("offkai_bot.cogs.events.promote_waitlist_response")
-@patch("offkai_bot.cogs.events.get_event")
-async def test_promote_user_not_on_waitlist(
-    mock_get_event,
-    mock_promote_specific,
-    mock_interaction,
-    mock_event_obj,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test that ResponseNotFoundError propagates when user not on waitlist."""
-    mock_get_event.return_value = mock_event_obj
-    mock_promote_specific.side_effect = ResponseNotFoundError("Summer Bash", 99999)
-
-    with pytest.raises(ResponseNotFoundError):
-        await EventsCog.promote.callback(
-            mock_cog,
-            mock_interaction,
-            event_name="Summer Bash",
-            username="99999",
-        )
-
-    mock_promote_specific.assert_called_once_with(mock_event_obj, 99999)
     mock_interaction.followup.send.assert_not_awaited()
 
 

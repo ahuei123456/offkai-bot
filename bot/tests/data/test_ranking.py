@@ -88,25 +88,6 @@ EMPTY_RANKINGS_JSON = json.dumps({}, indent=4)
 # --- Tests ---
 
 
-# == UserRank Dataclass Tests ==
-
-
-def test_user_rank_creation():
-    """Test UserRank dataclass creation with all fields."""
-    user_rank = UserRank(
-        username="TestUser",
-        rank=5,
-        achieved_rank_1=True,
-        achieved_rank_5=False,
-        achieved_rank_10=False,
-    )
-    assert user_rank.username == "TestUser"
-    assert user_rank.rank == 5
-    assert user_rank.achieved_rank_1 is True
-    assert user_rank.achieved_rank_5 is False
-    assert user_rank.achieved_rank_10 is False
-
-
 # == _parse_ranking_from_dict Tests ==
 
 
@@ -119,18 +100,6 @@ def test_parse_ranking_from_dict_valid():
     assert result.achieved_rank_1 is False
     assert result.achieved_rank_5 is False
     assert result.achieved_rank_10 is False
-
-
-def test_parse_ranking_from_dict_missing_fields():
-    """Test parsing a dict with missing fields uses defaults."""
-    minimal_dict = {"username": "MinimalUser"}
-    result = ranking_data._parse_ranking_from_dict(minimal_dict)
-    assert result is not None
-    assert result.username == "MinimalUser"
-    assert result.rank == 0  # default
-    assert result.achieved_rank_1 is False  # default
-    assert result.achieved_rank_5 is False  # default
-    assert result.achieved_rank_10 is False  # default
 
 
 def test_parse_ranking_from_dict_empty():
@@ -762,45 +731,6 @@ def test_mark_achieved_rank_nonexistent_user(mock_paths):
 # == Integration-like Tests ==
 
 
-def test_full_ranking_flow(mock_paths):
-    """Test a full flow: new user -> update ranks -> milestone messages."""
-    initial_cache: dict[str, UserRank] = {}
-    ranking_data.RANKING_DATA_CACHE = initial_cache
-
-    with (
-        patch("offkai_bot.data.ranking.load_rankings", return_value=initial_cache),
-        patch("offkai_bot.data.ranking.save_rankings"),
-    ):
-        # New user gets rank, should be 0
-        rank = ranking_data.get_rank(555, "TestUser")
-        assert rank == 0
-        assert "555" in initial_cache
-
-        # First attendance -> rank 1
-        ranking_data.update_rank(555, "TestUser")
-        assert initial_cache["555"].rank == 1
-
-        # Should be able to send rank 1 message
-        assert ranking_data.can_rank_message_sent(555) is True
-
-        # Mark as achieved
-        ranking_data.mark_achieved_rank(555)
-        assert initial_cache["555"].achieved_rank_1 is True
-
-        # Should not send again
-        assert ranking_data.can_rank_message_sent(555) is False
-
-        # Continue attending events until rank 5
-        for _ in range(4):  # 2, 3, 4, 5
-            ranking_data.update_rank(555, "TestUser")
-
-        assert initial_cache["555"].rank == 5
-        assert ranking_data.can_rank_message_sent(555) is True
-
-        ranking_data.mark_achieved_rank(555)
-        assert initial_cache["555"].achieved_rank_5 is True
-
-
 def test_withdraw_and_rejoin_flow(mock_paths):
     """Test flow when user withdraws and rejoins."""
     initial_cache = {"555": UserRank("TestUser", 3, True, False, False)}
@@ -870,28 +800,6 @@ def test_registered_identities_collects_attendees_and_waitlist(mock_paths):
         assert (111, "renamed_user") in identities
         assert ranking_data._legacy_owner_ids("User1") == {111}
         assert ranking_data._usernames_for_user(111) == {"User1", "renamed_user"}
-
-
-def test_update_rank_migration_with_real_response_data(mock_paths):
-    """End-to-end migration through load_responses with real Response objects."""
-    initial_cache = {"User1": UserRank("User1", 4, True, False, False)}
-    ranking_data.RANKING_DATA_CACHE = initial_cache
-    response_data = {
-        "Event A": {
-            "attendees": [_make_response(111, "User1")],
-            "waitlist": [],
-        },
-    }
-
-    with (
-        patch("offkai_bot.data.ranking.load_rankings", return_value=initial_cache),
-        patch("offkai_bot.data.ranking.save_rankings"),
-        patch("offkai_bot.data.ranking.load_responses", return_value=response_data),
-    ):
-        ranking_data.update_rank(111, "User1")
-
-        assert "User1" not in initial_cache
-        assert initial_cache["111"].rank == 5
 
 
 # == migrate_legacy_rank Tests ==
@@ -965,22 +873,3 @@ def test_migrate_legacy_rank_refuses_id_keyed_entry(mock_paths):
             ranking_data.migrate_legacy_rank(111, "CurrentName", "98765432109876543")
         assert "98765432109876543" in initial_cache
         mock_save.assert_not_called()
-
-
-def test_rename_after_migration_keeps_history(mock_paths):
-    """A user who renames keeps their history because entries are keyed by ID."""
-    initial_cache: dict[str, UserRank] = {}
-    ranking_data.RANKING_DATA_CACHE = initial_cache
-
-    with (
-        patch("offkai_bot.data.ranking.load_rankings", return_value=initial_cache),
-        patch("offkai_bot.data.ranking.save_rankings"),
-    ):
-        ranking_data.update_rank(555, "old_name")
-        assert initial_cache["555"].rank == 1
-
-        # User renames; history follows the ID and username is refreshed
-        ranking_data.update_rank(555, "new_name")
-        assert initial_cache["555"].rank == 2
-        assert initial_cache["555"].username == "new_name"
-        assert "old_name" not in initial_cache

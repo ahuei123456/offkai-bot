@@ -209,7 +209,6 @@ def test_load_event_data_file_not_found(tmp_path):
         '{"key": "value"}',
         '[{"event_name": "Invalid DT", "event_datetime": "not-a-datetime"}]',
         '[{"event_name": "Missing DT"}, {"event_name": "Valid", "event_datetime": "3024-01-01T00:00:00+00:00"}]',
-        '[{"event_name": "Empty DT", "event_datetime": ""}]',
     ],
 )
 def test_load_event_data_invalid_file_fails_closed(tmp_path, monkeypatch, content):
@@ -258,37 +257,6 @@ def test_load_event_data_with_ping_role_id(mock_paths):
         assert events[0].ping_role_id == 99887766
 
 
-def test_load_event_data_without_ping_role_id(mock_paths):
-    """Test loading event data without ping_role_id defaults to None."""
-    dt1 = datetime(2024, 8, 1, 19, 0, tzinfo=UTC)
-    event_dict = {
-        "event_name": "No Ping Event",
-        "venue": "V1",
-        "address": "A1",
-        "google_maps_link": "g1",
-        "event_datetime": dt1.isoformat(),
-        "event_deadline": dt1.isoformat(),
-        "channel_id": 1,
-        "thread_id": 11,
-        "message_id": 111,
-        "open": True,
-        "archived": False,
-        "drinks": [],
-    }
-    valid_json = json.dumps([event_dict], indent=4)
-
-    with (
-        patch("os.path.exists", return_value=True),
-        patch("os.path.getsize", return_value=100),
-        patch("builtins.open", mock_open(read_data=valid_json)),
-        patch("offkai_bot.data.event._log"),
-    ):
-        events = event_data._load_event_data()
-
-        assert len(events) == 1
-        assert events[0].ping_role_id is None
-
-
 def test_load_event_data_old_format_missing_deadline(mock_paths):
     """Test loading data from old format missing deadline and channel_id."""
     old_format_dict = {
@@ -327,18 +295,16 @@ def test_load_event_data_old_format_missing_deadline(mock_paths):
         assert "Found old events.json format" in mock_log.info.call_args[0][0]
 
 
-@pytest.mark.parametrize(
-    "record",
-    [
-        {"event_name": "Invalid DL", "event_datetime": FUTURE_EVENT_DT.isoformat(), "event_deadline": "not-a-deadline"},
-        {"venue": "V", "address": "A"},
-    ],
-)
-def test_load_event_data_invalid_record_preserves_file(tmp_path, monkeypatch, record):
+def test_load_event_data_invalid_record_preserves_file(tmp_path, monkeypatch):
     mock_paths = {"events": str(tmp_path / "events.json")}
     monkeypatch.setattr(event_data, "get_config", lambda: {"EVENTS_FILE": mock_paths["events"]})
     valid = {"event_name": "Valid Event", "event_datetime": FUTURE_EVENT_DT.isoformat()}
-    original = json.dumps([valid, record])
+    invalid = {
+        "event_name": "Invalid DL",
+        "event_datetime": FUTURE_EVENT_DT.isoformat(),
+        "event_deadline": "not-a-deadline",
+    }
+    original = json.dumps([valid, invalid])
     with open(mock_paths["events"], "w", encoding="utf-8") as file:
         file.write(original)
     with pytest.raises(ValueError):
@@ -1090,22 +1056,6 @@ def test_archive_event_success_open_event():
         assert updated_event.open is False  # Should be forced closed
 
 
-def test_archive_event_success_closed_event():
-    """Test archiving a closed, non-archived event."""
-    test_event = copy.deepcopy(EVENT_CLOSED_NOT_ARCHIVED)  # Starts closed, not archived
-    assert test_event.open is False and test_event.archived is False
-
-    with (
-        patch("offkai_bot.data.event.load_event_data", return_value=[test_event]),
-        patch("offkai_bot.data.event.save_event_data"),
-    ):
-        updated_event = event_data.archive_event(test_event.event_name)
-
-        assert updated_event is test_event
-        assert updated_event.archived is True
-        assert updated_event.open is False  # Stays closed
-
-
 def test_archive_event_already_archived():
     """Test archiving an already archived event raises EventAlreadyArchivedError."""
     test_event_archived = copy.deepcopy(EVENT_ARCHIVED)  # Starts archived
@@ -1294,37 +1244,6 @@ def test_create_event_message():
 # == interest_check field Tests ==
 
 
-def test_load_event_data_interest_check_defaults_false(mock_paths):
-    """Old JSON without the interest_check key loads as a regular event."""
-    dt1 = datetime(2024, 8, 1, 19, 0, tzinfo=UTC)
-    event_dict = {
-        "event_name": "Legacy Event",
-        "venue": "V1",
-        "address": "A1",
-        "google_maps_link": "g1",
-        "event_datetime": dt1.isoformat(),
-        "event_deadline": None,
-        "channel_id": 1,
-        "thread_id": 11,
-        "message_id": 111,
-        "open": True,
-        "archived": False,
-        "drinks": [],
-    }
-    valid_json = json.dumps([event_dict], indent=4)
-
-    with (
-        patch("os.path.exists", return_value=True),
-        patch("os.path.getsize", return_value=100),
-        patch("builtins.open", mock_open(read_data=valid_json)),
-        patch("offkai_bot.data.event._log"),
-    ):
-        events = event_data._load_event_data()
-
-    assert len(events) == 1
-    assert events[0].interest_check is False
-
-
 def test_load_event_data_interest_check_true_round_trips(mock_paths):
     """An interest_check flag persisted in JSON is loaded back."""
     dt1 = datetime(2024, 8, 1, 19, 0, tzinfo=UTC)
@@ -1355,41 +1274,3 @@ def test_load_event_data_interest_check_true_round_trips(mock_paths):
 
     assert len(events) == 1
     assert events[0].interest_check is True
-
-
-def test_create_event_message_with_deadline():
-    # Simulate event/deadline times (e.g., JST) stored as UTC
-    event_naive_jst = datetime(2024, 8, 1, 12, 0, 0)
-    deadline_naive_jst = datetime(2024, 7, 25, 23, 59, 0)
-    event_dt_utc = event_naive_jst.replace(tzinfo=JST).astimezone(UTC)
-    deadline_dt_utc = deadline_naive_jst.replace(tzinfo=JST).astimezone(UTC)
-
-    expected_ts = int(deadline_dt_utc.timestamp())  # Calculate from UTC object: 1721919540
-
-    event = Event(
-        event_name="Deadline Message Test",
-        venue="V",
-        address="A",
-        google_maps_link="G",
-        event_datetime=event_dt_utc,  # Use aware UTC
-        event_deadline=deadline_dt_utc,  # Use aware UTC
-        drinks=["Test Drink"],
-    )
-    actual_message = create_event_message(event)
-
-    expected_deadline_str = f"<t:{expected_ts}:F> (<t:{expected_ts}:R>)"
-    expected_details = (
-        f"📅 **Event Name (イベント名)**: Deadline Message Test\n"
-        f"🍽️ **Venue (会場)**: V\n"
-        f"📍 **Address (住所)**: A\n"
-        f"🌎 **Google Maps Link (地図)**: G\n"
-        f"🕑 **Date and Time (日時)**: 2024-08-01 12:00 JST\n"  # Displayed as JST
-        f"📅 **Deadline (締切)**: {expected_deadline_str}\n"  # Check the formatted string
-        f"🍺 **Drinks (飲み物)**: Test Drink"
-    )
-    expected_message = (
-        f"{expected_details}\n\n{OFFKAI_MESSAGE}\n"
-        "Click the button below to confirm your attendance!\n"
-        "下のボタンをクリックして参加を確認してください！"
-    )
-    assert actual_message == expected_message

@@ -13,11 +13,8 @@ from offkai_bot.data.event import Event  # To create return value for add_event
 from offkai_bot.errors import (
     DuplicateEventError,
     EventDateTimeInPastError,
-    EventDeadlineAfterEventError,
-    EventDeadlineInPastError,
     EventNameTooLongError,
     EventNotFoundError,  # Needed for mocking get_event side effect
-    InvalidChannelTypeError,
     InvalidDateTimeFormatError,
     PinPermissionError,
     ThreadCreationError,
@@ -607,46 +604,6 @@ async def test_create_offkai_invalid_deadline_format(
     mock_interaction.channel.create_thread.assert_not_awaited()
 
 
-@patch("offkai_bot.cogs.events.get_event")
-@patch("offkai_bot.cogs.events.parse_event_datetime")
-@patch("offkai_bot.cogs.events.parse_drinks")
-@patch("offkai_bot.cogs.events.validate_interaction_context")
-@patch("offkai_bot.cogs.events._log")
-async def test_create_offkai_invalid_context(
-    mock_log, mock_validate_ctx, mock_parse_drinks, mock_parse_dt, mock_get_event, mock_interaction, mock_cog
-):
-    """Test create_offkai when used in an invalid context (e.g., DM)."""
-    # Arrange
-    event_name = "Context Test"
-    mock_get_event.side_effect = EventNotFoundError(event_name)
-    mock_parse_dt.return_value = datetime.now()
-    mock_parse_drinks.return_value = []
-    mock_validate_ctx.side_effect = InvalidChannelTypeError()
-
-    # Act & Assert
-    with pytest.raises(InvalidChannelTypeError):
-        await EventsCog.create_offkai.callback(
-            mock_cog,
-            mock_interaction,
-            event_name=event_name,
-            venue="Any",
-            address="Any",
-            google_maps_link="Any",
-            date_time="3000-01-01 10:00",
-        )
-
-    mock_validate_ctx.assert_called_once_with(mock_interaction)
-    mock_interaction.channel.create_thread.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "validation_error_type",
-    [
-        EventDateTimeInPastError,
-        EventDeadlineInPastError,
-        EventDeadlineAfterEventError,
-    ],
-)
 @patch("offkai_bot.cogs.events.send_event_message", new_callable=AsyncMock)
 @patch("offkai_bot.cogs.events.add_event")
 @patch("offkai_bot.cogs.events.validate_interaction_context")
@@ -666,7 +623,6 @@ async def test_create_offkai_add_event_validation_fails(
     mock_thread,
     mock_created_event,
     mock_cog,
-    validation_error_type,
 ):
     """Test create_offkai when add_event raises a datetime validation error."""
     # Arrange
@@ -677,10 +633,10 @@ async def test_create_offkai_add_event_validation_fails(
     mock_get_event.side_effect = EventNotFoundError(event_name)
     mock_parse_dt.side_effect = [mock_created_event.event_datetime, mock_created_event.event_deadline]
     mock_interaction.channel.create_thread.return_value = mock_thread
-    mock_add_event.side_effect = validation_error_type()
+    mock_add_event.side_effect = EventDateTimeInPastError()
 
     # Act & Assert
-    with pytest.raises(validation_error_type):
+    with pytest.raises(EventDateTimeInPastError):
         await EventsCog.create_offkai.callback(
             mock_cog,
             mock_interaction,

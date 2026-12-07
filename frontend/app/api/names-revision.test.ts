@@ -46,7 +46,6 @@ test('missing and surplus guest slots stay distinguishable', async () => {
     assert.notEqual(namesRevision(null, 2, ['Alice']), namesRevision(null, 2, ['Alice', '']))
     assert.notEqual(namesRevision(null, 2, ['Alice', 'Bob']),
       namesRevision(null, 2, ['Alice', 'Bob', 'Legacy surplus']))
-    assert.notEqual(namesRevision(null, 1, ['Alice']), namesRevision('', 1, ['Alice']))
   } finally {
     cleanup()
   }

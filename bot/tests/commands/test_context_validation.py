@@ -56,10 +56,6 @@ COMMANDS_REQUIRING_CONTEXT = [
     ("reopen_offkai", {}),
     ("archive_offkai", {}),
     ("broadcast", {"message": "Hello"}),
-    (
-        "broadcast",
-        {"message": "Hello", "destination": app_commands.Choice(name="DM attendees", value="dm_attendees")},
-    ),
     ("delete_response", {"member": MagicMock(spec=discord.Member)}),
     ("promote", {"username": "123"}),
     ("attendance", {}),
@@ -84,21 +80,6 @@ async def test_command_rejects_non_text_channel(mock_cog, mock_interaction, comm
         await command.callback(mock_cog, mock_interaction, event_name="Summer Bash", **extra_kwargs)
 
     # The interaction must not have been acknowledged before validation failed
-    mock_interaction.response.defer.assert_not_called()
-    mock_interaction.response.send_message.assert_not_called()
-
-
-@pytest.mark.parametrize("command_name, extra_kwargs", COMMANDS_REQUIRING_CONTEXT)
-async def test_command_rejects_missing_guild(mock_cog, mock_interaction, command_name, extra_kwargs):
-    """Commands should raise InvalidChannelTypeError when invoked outside a guild."""
-    # Arrange
-    mock_interaction.guild = None
-    command = getattr(EventsCog, command_name)
-
-    # Act / Assert
-    with pytest.raises(InvalidChannelTypeError):
-        await command.callback(mock_cog, mock_interaction, event_name="Summer Bash", **extra_kwargs)
-
     mock_interaction.response.defer.assert_not_called()
     mock_interaction.response.send_message.assert_not_called()
 

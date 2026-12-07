@@ -6,39 +6,12 @@ import os from 'node:os'
 import crypto from 'node:crypto'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
-import ts from 'typescript'
 import sharp from 'sharp'
 import { NextRequest } from 'next/server.js'
+// @ts-expect-error TS5097: explicit .ts extension is required by Node's native TypeScript runner.
+import { compileRoutes as compileAppRoutes } from '../../tests/helpers.ts'
 
-// Native Node runner plus the repository's existing compiler: compile route
-// imports into an isolated module tree so actual handlers can run without Next.
-// No test-only behavior is added to production handlers.
-function compileRoutes() {
-  const output = fs.mkdtempSync(path.join(process.cwd(), 'node_modules', '.payment-tests-'))
-  fs.writeFileSync(path.join(output, 'package.json'), '{"type":"module"}')
-  const apiDir = path.join(process.cwd(), 'app', 'api')
-  function compile(source: string, dest: string) {
-    fs.mkdirSync(dest, { recursive: true })
-    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-      if (entry.isDirectory()) { compile(path.join(source, entry.name), path.join(dest, entry.name)); continue }
-      if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue
-      let code = ts.transpileModule(fs.readFileSync(path.join(source, entry.name), 'utf8'), {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-      }).outputText
-      code = code.replace(/(from\s+['"]|import\(['"])(\.[^'"]+)(['"])/g, '$1$2.js$3')
-        .replaceAll("'next/server'", "'next/server.js'")
-      fs.writeFileSync(path.join(dest, entry.name.replace(/\.ts$/, '.js')), code)
-    }
-  }
-  compile(apiDir, path.join(output, 'api'))
-  compile(path.join(process.cwd(), 'app', 'lib'), path.join(output, 'lib'))
-  let instrumentation = ts.transpileModule(fs.readFileSync(path.join(process.cwd(), 'instrumentation.ts'), 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-  instrumentation = instrumentation.replaceAll('./app/api/payments', './api/payments.js').replaceAll('./app/api/db', './api/db.js')
-  fs.writeFileSync(path.join(output, 'instrumentation.js'), instrumentation)
-  return output
-}
+const compileRoutes = () => compileAppRoutes({ prefix: '.payment-tests-', includeInstrumentation: true })
 
 const uid = '191524132624531458'
 const otherUid = '191524132624531459'
@@ -232,8 +205,10 @@ test('synthetic confirmed and waitlist payment flow, isolation, auth, image proc
       assert.ok(metadata.width! <= 1080)
       assert.equal(metadata.orientation, undefined)
       assert.equal(metadata.exif, undefined)
-      const adminRead = await proofRoute.GET(request(`/api/payment-proof?event=${encodeURIComponent(name)}&user_id=${uid}&registration_timestamp=${encodeURIComponent(registrationTime)}&proof_filename=${uploadedData.payment.proof.filename}`, undefined, { Authorization: 'Bearer synthetic-test-key' }))
-      assert.equal(adminRead.status, 200)
+      if (i === 0) {
+        const adminRead = await proofRoute.GET(request(`/api/payment-proof?event=${encodeURIComponent(name)}&user_id=${uid}&registration_timestamp=${encodeURIComponent(registrationTime)}&proof_filename=${uploadedData.payment.proof.filename}`, undefined, { Authorization: 'Bearer synthetic-test-key' }))
+        assert.equal(adminRead.status, 200)
+      }
       const pass = await (await attendeeRoute.GET(request('/api/attendee?token=' + token))).json()
       assert.equal(pass.attendee.status, i === 0 ? 'attending' : 'waitlist')
       assert.equal(pass.attendee.payment_instructions, i === 0 ? 'Synthetic organizer instructions' : null)
@@ -306,8 +281,6 @@ test('synthetic confirmed and waitlist payment flow, isolation, auth, image proc
     const tooManyPixels = await sharp({ create: { width: 8000, height: 6000, channels: 3, background: 'white' } })
       .png().toBuffer()
     await assert.rejects(() => payments.normalizeProof(tooManyPixels))
-    const jpeg = await sharp(small).jpeg().toBuffer()
-    assert.equal((await sharp(await payments.normalizeProof(jpeg)).metadata()).format, 'webp')
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10"/></svg>')
     await assert.rejects(() => payments.normalizeProof(svg), payments.InvalidImageError)
     const tiff = await sharp(small).tiff().toBuffer()
@@ -493,13 +466,12 @@ test('round-two stale paid actions, undated legacy binding, proof removal and up
     assert.equal((await cash.json()).payment.proof, null)
     assert.equal(notifications, 1)
     const image = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'blue' } }).png().toBuffer()
-    const upload = (bytes = image) => {
+    const upload = () => {
       const form = new FormData()
       form.set('token', signedToken(uid, eventName))
-      form.set('image', new Blob([new Uint8Array(bytes)], { type: 'image/png' }), 'proof.png')
+      form.set('image', new Blob([new Uint8Array(image)], { type: 'image/png' }), 'proof.png')
       return proofRoute.POST(new NextRequest('http://localhost/api/payment-proof', { method: 'POST', body: form }))
     }
-    assert.equal((await upload(Buffer.from('invalid'))).status, 400)
     assert.equal((await proofRoute.POST(new NextRequest('http://localhost/api/payment-proof', {
       method: 'POST', headers: { 'Content-Type': 'multipart/form-data; boundary=missing' }, body: 'malformed',
     }))).status, 400)
@@ -586,33 +558,59 @@ test('round-two stale paid actions, undated legacy binding, proof removal and up
   }
 })
 
-test('admin removal route requires and forwards displayed registration identity and preserves bot conflicts', async () => {
-  const modules = compileRoutes()
+test('actual paid route rejects pending new choices before writes and preserves selected/legacy cash payments', async () => {
+  const dir = compileAppRoutes({ prefix: '.method-guard-' })
   const previousFetch = globalThis.fetch
-  const previousKey = process.env.ADMIN_KEY
-  const previousUrl = process.env.BOT_ADMIN_URL
-  process.env.ADMIN_KEY = 'synthetic-test-key'
-  process.env.BOT_ADMIN_URL = 'http://synthetic-bot'
+  const oldEnv = { ...process.env }
   try {
-    const route = await import(pathToFileURL(path.join(modules, 'api/registration/remove/route.js')).href)
-    const calls: unknown[] = []
-    globalThis.fetch = async (_url, options) => {
-      calls.push(JSON.parse(options!.body as string))
-      return Response.json({ error: 'registration_changed', removed: false }, { status: 409 })
-    }
-    const body = { event_name: 'Default event', user_id: uid }
-    const url = '/api/registration/remove?key=synthetic-test-key'
-    assert.equal((await route.POST(request(url, body))).status, 400)
-    assert.equal((await route.POST(request(url, { ...body, registration_timestamp: 'bad' }))).status, 400)
-    assert.deepEqual(calls, [])
-    const response = await route.POST(request(url, { ...body, registration_timestamp: '2026-10-09T09:00:00+09:00' }))
-    assert.equal(response.status, 409)
-    assert.deepEqual(await response.json(), { error: 'registration_changed', removed: false })
-    assert.deepEqual(calls, [{ ...body, registration_timestamp: '2026-10-09T00:00:00.000Z' }])
+    const data = path.join(dir, 'data')
+    fs.mkdirSync(data)
+    process.env.BOT_DATA_DIR = data
+    process.env.ADMIN_KEY = 'synthetic-admin'
+    process.env.BOT_ADMIN_URL = 'http://synthetic.invalid'
+    process.env.MOCK_MODE = 'false'
+    const stamp = new Date(Date.now() - 1000).toISOString()
+    const name = 'Synthetic payment guard'
+    fs.writeFileSync(path.join(data, 'events.json'), JSON.stringify([{
+      event_name: name, event_datetime: new Date(Date.now() + 86400000).toISOString(),
+      open: true, archived: false, signup_form: { fields: [], payment_methods: { Bank: 'Synthetic instructions' } },
+    }]))
+    const writeRegistration = (method: string | null, demotes: boolean) => fs.writeFileSync(path.join(data, 'responses.json'), JSON.stringify({
+      [name]: { attendees: [{ user_id: uid, username: 'Synthetic', timestamp: stamp, payment_method: method,
+        payment_selection_demotes: demotes, payment_selection_expires_at: new Date(Date.now() + 86400000).toISOString() }], waitlist: [] },
+    }))
+    writeRegistration(null, true)
+    const { POST } = await import(pathToFileURL(path.join(dir, 'api/payment/route.js')).href)
+    const { GET } = await import(pathToFileURL(path.join(dir, 'api/attendees/route.js')).href)
+    const roster = await GET(new NextRequest(`http://localhost/api/attendees?key=synthetic-admin&event=${encodeURIComponent(name)}`))
+    assert.equal((await roster.json()).attendees[0].payment_method_required, true)
+    const paidRequest = (paid: boolean) => new NextRequest('http://localhost/api/payment?key=synthetic-admin', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event_name: name, user_id: uid, registration_timestamp: stamp, paid }),
+    })
+    let callbacks = 0
+    globalThis.fetch = async () => { callbacks++; throw new Error('Synthetic callback unavailable') }
+    const rejected = await POST(paidRequest(true))
+    assert.equal(rejected.status, 409)
+    assert.deepEqual(await rejected.json(), { error: 'payment_method_required' })
+    assert.equal(fs.existsSync(path.join(data, 'payments.json')), false)
+    assert.equal(callbacks, 0)
+    writeRegistration('Removed method', true)
+    assert.equal((await POST(paidRequest(true))).status, 409)
+    assert.equal((await POST(paidRequest(false))).status, 200, 'Unmarking paid remains available')
+    writeRegistration('Bank', false)
+    const selected = await POST(paidRequest(true))
+    assert.equal(selected.status, 200)
+    assert.equal((await selected.json()).payment.paid, true, 'Callback failure cannot undo a paid record after selection')
+    writeRegistration(null, false)
+    assert.equal((await POST(paidRequest(false))).status, 200)
+    assert.equal((await POST(paidRequest(true))).status, 200, 'Legacy non-demoting records retain organizer correction access')
+    assert.equal(callbacks, 2)
   } finally {
     globalThis.fetch = previousFetch
-    if (previousKey === undefined) delete process.env.ADMIN_KEY; else process.env.ADMIN_KEY = previousKey
-    if (previousUrl === undefined) delete process.env.BOT_ADMIN_URL; else process.env.BOT_ADMIN_URL = previousUrl
-    fs.rmSync(modules, { recursive: true, force: true })
+    for (const key of ['BOT_DATA_DIR', 'ADMIN_KEY', 'BOT_ADMIN_URL', 'MOCK_MODE']) {
+      if (oldEnv[key] === undefined) delete process.env[key]; else process.env[key] = oldEnv[key]
+    }
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })

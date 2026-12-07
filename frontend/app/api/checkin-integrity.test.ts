@@ -4,26 +4,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { pathToFileURL } from 'node:url'
-import ts from 'typescript'
 import { NextRequest } from 'next/server.js'
-
-function compileRoutes(output: string) {
-  fs.writeFileSync(path.join(output, 'package.json'), '{"type":"module"}')
-  function compile(source: string, dest: string) {
-    fs.mkdirSync(dest, { recursive: true })
-    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-      if (entry.isDirectory()) { compile(path.join(source, entry.name), path.join(dest, entry.name)); continue }
-      if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue
-      const code = ts.transpileModule(fs.readFileSync(path.join(source, entry.name), 'utf8'), {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-      }).outputText.replace(/(from\s+['"]|import\(['"])(\.[^'"]+)(['"])/g, '$1$2.js$3')
-        .replaceAll("'next/server'", "'next/server.js'")
-      fs.writeFileSync(path.join(dest, entry.name.replace(/\.ts$/, '.js')), code)
-    }
-  }
-  compile('app/api', path.join(output, 'api'))
-  compile('app/lib', path.join(output, 'lib'))
-}
+// Node's native TypeScript runner requires explicit extensions, while the
+// application tsconfig intentionally disallows them for production imports.
+// @ts-expect-error TS5097: this specifier is only used by the Node test runner.
+import { compileRoutes } from '../../tests/helpers.ts'
+// @ts-expect-error TS5097: this specifier is only used by the Node test runner.
+import { getDefaultEvent, isSelectableForCheckin } from './db.ts'
 
 const uid = '191524132624531458'
 const key = 'synthetic-checkin-key'
@@ -42,10 +29,9 @@ function request(url: string, body?: unknown) {
 }
 
 test('actual routes bind arrivals to the current registration, not signup promises or legacy scans', async t => {
-  const output = fs.mkdtempSync(path.join(process.cwd(), 'node_modules', '.checkin-routes-'))
+  const output = compileRoutes({ prefix: '.checkin-routes-' })
   const oldEnv = { ...process.env }
   try {
-    compileRoutes(output)
     const data = path.join(output, 'data')
     fs.mkdirSync(data)
     process.env.BOT_DATA_DIR = data
@@ -152,10 +138,9 @@ test('actual routes bind arrivals to the current registration, not signup promis
 })
 
 test('mock routes use the same registration identity and checkout semantics', async () => {
-  const output = fs.mkdtempSync(path.join(process.cwd(), 'node_modules', '.checkin-mock-'))
+  const output = compileRoutes({ prefix: '.checkin-mock-' })
   const oldEnv = { ...process.env }
   try {
-    compileRoutes(output)
     process.env.MOCK_MODE = 'true'
     process.env.ADMIN_KEY = key
     const route = await import(pathToFileURL(path.join(output, 'api/checkin/route.js')).href)
@@ -186,4 +171,27 @@ test('mock routes use the same registration identity and checkout semantics', as
     }
     fs.rmSync(output, { recursive: true, force: true })
   }
+})
+
+const interestEvent = {
+  event_name: 'Possible Karaoke Night',
+  venue: null,
+  address: null,
+  google_maps_link: null,
+  event_datetime: null,
+  event_deadline: null,
+  open: true,
+  archived: false,
+  drinks: [],
+  max_capacity: null,
+  interest_check: true,
+}
+
+test('interest checks never become the default check-in event', () => {
+  assert.equal(getDefaultEvent([interestEvent]), null)
+})
+
+test('interest checks are never selectable for direct check-in or attendee-token API requests', () => {
+  assert.equal(isSelectableForCheckin(interestEvent), false)
+  assert.equal(isSelectableForCheckin({ ...interestEvent, interest_check: false }), true)
 })

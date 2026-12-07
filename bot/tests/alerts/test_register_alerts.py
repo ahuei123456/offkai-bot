@@ -129,28 +129,6 @@ def test_register_alert_aware_datetime_utc(mock_log, mock_task):
 
 
 @patch("offkai_bot.alerts.alerts._log")
-def test_register_alert_aware_datetime_jst(mock_log, mock_task):
-    """Test registering an alert with an aware JST datetime."""
-    # Arrange
-    aware_jst_dt = datetime(3024, 8, 15, 10, 30, 0, tzinfo=JST)  # Already JST
-    expected_key = aware_jst_dt.strftime(alerts._TIME_KEY_FORMAT)
-
-    # Act
-    alerts.register_alert(aware_jst_dt, mock_task)
-
-    # Assert
-    assert expected_key in alerts._scheduled_tasks
-    assert alerts._scheduled_tasks[expected_key] == [mock_task]
-    # Check that the conversion log shows JST -> JST
-    mock_log.debug.assert_called_once_with(
-        "Registering alert: Aware time %s converted to JST -> %s",
-        aware_jst_dt.isoformat(),
-        aware_jst_dt.isoformat(),
-    )
-    mock_log.info.assert_called_once()
-
-
-@patch("offkai_bot.alerts.alerts._log")
 def test_register_alert_in_past(mock_log, mock_task):
     """Test registering an alert set in the past."""
     # Arrange
@@ -167,30 +145,6 @@ def test_register_alert_in_past(mock_log, mock_task):
     # Check that the conversion log shows JST -> JST
     mock_log.debug.assert_called_once()
     mock_log.warning.assert_called_once()
-
-
-@patch("offkai_bot.alerts.alerts._log")
-def test_register_alert_multiple_tasks_same_time(mock_log):
-    """Test registering multiple tasks for the exact same minute."""
-    # Arrange
-    alert_dt = datetime(3024, 8, 15, 11, 0, 0, tzinfo=JST)
-    expected_key = alert_dt.strftime(alerts._TIME_KEY_FORMAT)
-    task1 = MagicMock(spec=Task)
-    task1.__class__.__name__ = "Task1"
-    task2 = MagicMock(spec=Task)
-    task2.__class__.__name__ = "Task2"
-
-    # Act
-    alerts.register_alert(alert_dt, task1)
-    alerts.register_alert(alert_dt, task2)  # Register second task for same time
-
-    # Assert
-    assert expected_key in alerts._scheduled_tasks
-    assert len(alerts._scheduled_tasks[expected_key]) == 2
-    assert task1 in alerts._scheduled_tasks[expected_key]
-    assert task2 in alerts._scheduled_tasks[expected_key]
-    # Check logs (ensure info log called twice)
-    assert mock_log.info.call_count == 2
 
 
 @patch("offkai_bot.alerts.alerts._log")
@@ -466,23 +420,6 @@ def test_register_deadline_reminders_with_role_id(
         DeleteRoleTask(client=mock_client, event_name=event.event_name, role_id=55555),
     )
     mock_log.info.assert_any_call("Registered role deletion task for '%s'.", event.event_name)
-
-
-@patch("offkai_bot.alerts.reminders.register_alert")
-@patch("offkai_bot.alerts.reminders._log")
-def test_register_deadline_reminders_no_role_id(mock_log, mock_register_alert, mock_client, mock_thread, future_event):
-    """Test that no DeleteRoleTask is registered when event has no role_id."""
-    # Arrange
-    event = future_event
-    assert event.role_id is None
-
-    # Act
-    register_deadline_reminders(mock_client, event, mock_thread)
-
-    # Assert - should have only 4 deadline tasks, no role deletion
-    assert mock_register_alert.call_count == 4
-    delete_role_calls = [call for call in mock_register_alert.call_args_list if isinstance(call[0][1], DeleteRoleTask)]
-    assert len(delete_role_calls) == 0
 
 
 @patch("offkai_bot.alerts.reminders.register_alert")

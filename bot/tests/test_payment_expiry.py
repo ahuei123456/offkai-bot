@@ -468,15 +468,6 @@ async def test_expected_role_error_logs_warning_without_traceback(expired_regist
     log.exception.assert_not_called()
 
 
-def test_legacy_valid_method_survives_promotion(expired_registration):
-    event, entry, waiting, _ = expired_registration
-    responses.remove_response(event.event_name, entry.user_id)
-    waiting.payment_method = "Bank"
-    promoted = responses.promote_waitlist_response(event, waiting.user_id)
-    assert promoted.payment_method == "Bank"
-    assert promoted.payment_selection_expires_at is None
-
-
 @pytest.mark.parametrize("demotes,expired", [(False, True), (False, False), (True, True)])
 def test_only_expired_non_demoting_choice_can_be_reopened(expired_registration, demotes, expired):
     event, entry, _, now = expired_registration

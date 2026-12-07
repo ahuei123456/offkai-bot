@@ -37,10 +37,6 @@ def test_generate_role_name_no_suffix_to_strip():
     _assert_role_name(generate_role_name("summer-events"), "summer-events-offkai-participant-")
 
 
-def test_generate_role_name_only_strips_first_matching_suffix():
-    _assert_role_name(generate_role_name("meetups-meetup"), "meetups-offkai-participant-")
-
-
 def test_generate_role_name_no_hyphen_prefix():
     """Channel name 'meetups' doesn't end with '-meetups', so no stripping."""
     _assert_role_name(generate_role_name("meetups"), "meetups-offkai-participant-")

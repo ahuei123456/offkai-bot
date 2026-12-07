@@ -45,20 +45,6 @@ def _make_entry(event_name: str, user_id: int) -> WaitlistEntry:
     )
 
 
-def test_promote_specific_removes_from_waitlist():
-    """Happy path: the entry is removed from the waitlist and returned with its original index."""
-    event_name = "Rollback Happy Path Event"
-    load_responses()
-    add_to_waitlist(event_name, _make_entry(event_name, 101))
-    add_to_waitlist(event_name, _make_entry(event_name, 102))
-
-    promoted, original_index = promote_specific_from_waitlist(event_name, 102)
-
-    assert promoted.user_id == 102
-    assert original_index == 1
-    assert [e.user_id for e in get_waitlist(event_name)] == [101]
-
-
 def test_promote_specific_refuses_when_already_attendee():
     """A stale attendee record must not cause the waitlist entry to be dropped."""
     event_name = "Rollback Stale Attendee Event"

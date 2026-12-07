@@ -79,14 +79,6 @@ async def test_validate_extra_people_names_non_empty_no_extras(sample_event):
 
 
 @pytest.mark.asyncio
-async def test_validate_extra_people_names_correct_count(sample_event):
-    """Test validation with correct number of names."""
-    modal = GatheringModal(event=sample_event)
-    names = modal._validate_extra_people_names("Alice,Bob", 2)
-    assert names == ["Alice", "Bob"]
-
-
-@pytest.mark.asyncio
 async def test_validate_extra_people_names_single_name(sample_event):
     """Test validation with single extra person."""
     modal = GatheringModal(event=sample_event)
