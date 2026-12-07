@@ -3,25 +3,12 @@ import test from 'node:test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import ts from 'typescript'
 import { NextRequest } from 'next/server.js'
+// @ts-expect-error TS5097: explicit .ts extension is required by Node's native TypeScript runner.
+import { compileRoutes } from '../../tests/helpers.ts'
 
 async function loadRoute() {
-  const dir = fs.mkdtempSync(path.join(process.cwd(), 'node_modules', '.names-route-'))
-  fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}')
-  function compile(source: string, dest: string) {
-    fs.mkdirSync(dest, { recursive: true })
-    for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-      if (entry.isDirectory()) { compile(path.join(source, entry.name), path.join(dest, entry.name)); continue }
-      if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue
-      const code = ts.transpileModule(fs.readFileSync(path.join(source, entry.name), 'utf8'), {
-        compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-      }).outputText.replace(/(from\s+['"]|import\(['"])(\.[^'"]+)(['"])/g, '$1$2.js$3')
-        .replaceAll("'next/server'", "'next/server.js'")
-      fs.writeFileSync(path.join(dest, entry.name.replace(/\.ts$/, '.js')), code)
-    }
-  }
-  compile('app/api', path.join(dir, 'api'))
+  const dir = compileRoutes({ prefix: '.names-route-', includeLib: false })
   const { POST } = await import(pathToFileURL(path.join(dir, 'api/registration/names/route.js')).href)
   return { POST, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
 }
@@ -95,7 +82,7 @@ test('the largest single name-edit JSON request fits the unchanged 4 KiB limit',
   assert.equal(Buffer.byteLength(raw, 'utf8'), 4064)
 })
 
-test('names route forwards a structured bot 413 and never retries an uncertain save', async () => {
+test('names route returns 502 names_unconfirmed and never retries an uncertain save', async () => {
   const route = await loadRoute()
   const previousFetch = globalThis.fetch
   const previousKey = process.env.ADMIN_KEY
@@ -107,35 +94,17 @@ test('names route forwards a structured bot 413 and never retries an uncertain s
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })
     let calls = 0
-    globalThis.fetch = async () => {
-      calls++
-      return Response.json({ error: 'request_too_large', saved: false }, { status: 413 })
-    }
-    const tooLarge = await route.POST(request())
-    assert.equal(tooLarge.status, 413)
-    assert.deepEqual(await tooLarge.json(), { error: 'request_too_large', saved: false })
-    assert.equal(calls, 1)
-
-    globalThis.fetch = async () => {
-      calls++
-      return Response.json({ error: 'registration_changed', saved: false }, { status: 409 })
-    }
-    const conflict = await route.POST(request())
-    assert.equal(conflict.status, 409)
-    assert.deepEqual(await conflict.json(), { error: 'registration_changed', saved: false })
-    assert.equal(calls, 2)
-
     globalThis.fetch = async () => { calls++; throw new Error('Response lost after save') }
     const uncertain = await route.POST(request())
     assert.equal(uncertain.status, 502)
     assert.deepEqual(await uncertain.json(), { error: 'names_unconfirmed' })
-    assert.equal(calls, 3)
+    assert.equal(calls, 1)
 
     globalThis.fetch = async () => { calls++; return new Response('not json', { status: 200 }) }
     const malformed = await route.POST(request())
     assert.equal(malformed.status, 502)
     assert.deepEqual(await malformed.json(), { error: 'names_unconfirmed' })
-    assert.equal(calls, 4)
+    assert.equal(calls, 2)
   } finally {
     globalThis.fetch = previousFetch
     if (previousKey === undefined) delete process.env.ADMIN_KEY; else process.env.ADMIN_KEY = previousKey

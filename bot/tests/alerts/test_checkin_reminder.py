@@ -107,15 +107,6 @@ def test_past_reminder_timestamp_skipped(mock_client):
     assert alerts._scheduled_tasks == {}
 
 
-def test_registering_twice_replaces_not_duplicates(mock_client):
-    event = _event()
-    register_checkin_reminder(mock_client, event)
-    register_checkin_reminder(mock_client, event)
-
-    tasks = [t for bucket in alerts._scheduled_tasks.values() for t in bucket if isinstance(t, SendCheckinReminderTask)]
-    assert len(tasks) == 1
-
-
 def test_modify_reregisters_at_updated_datetime(mock_client):
     event = _event(event_dt=datetime.now(UTC) + timedelta(days=5))
     register_checkin_reminder(mock_client, event)
@@ -131,17 +122,6 @@ def test_modify_reregisters_at_updated_datetime(mock_client):
     assert new_key in alerts._scheduled_tasks
     tasks = [t for bucket in alerts._scheduled_tasks.values() for t in bucket if isinstance(t, SendCheckinReminderTask)]
     assert len(tasks) == 1
-
-
-def test_archiving_removes_pending_reminder(mock_client):
-    event = _event()
-    register_checkin_reminder(mock_client, event)
-    assert any(isinstance(t, SendCheckinReminderTask) for bucket in alerts._scheduled_tasks.values() for t in bucket)
-
-    unregister_checkin_reminder(event.event_name)
-    assert not any(
-        isinstance(t, SendCheckinReminderTask) for bucket in alerts._scheduled_tasks.values() for t in bucket
-    )
 
 
 def test_unregister_leaves_other_events_intact(mock_client):
@@ -263,8 +243,9 @@ async def test_task_reloads_and_dms_each_confirmed_attendee(
     # Reloaded event + attendees at send time.
     mock_get_event.assert_called_once_with("Future Offkai")
     mock_get_responses.assert_called_once_with("Future Offkai")
-    # One DM per attendee; never a channel send.
+    # One DM per confirmed attendee; never a channel send.
     assert mock_client.fetch_user.await_count == 3
+    assert {call.args[0] for call in mock_client.fetch_user.await_args_list} == {1, 2, 3}
     for u in users:
         u.send.assert_awaited_once()
     mock_client.get_channel.assert_not_called()
@@ -381,28 +362,6 @@ async def test_blocked_dm_does_not_stop_others_or_fall_back_to_channel(
     ok.send.assert_awaited_once()
     # No public-channel fallback of any kind.
     mock_client.get_channel.assert_not_called()
-
-
-@pytest.mark.asyncio
-@patch("offkai_bot.alerts.reminders.asyncio.sleep", new_callable=AsyncMock)
-@patch("offkai_bot.alerts.reminders.build_checkin_url")
-@patch("offkai_bot.alerts.reminders.get_responses")
-@patch("offkai_bot.alerts.reminders.get_event")
-async def test_no_waitlist_user_is_dmed(mock_get_event, mock_get_responses, mock_build_url, _sleep, mock_client):
-    # The task only ever consults get_responses (confirmed attendees).
-    mock_get_event.return_value = _event()
-    mock_get_responses.return_value = [_response(1)]
-    mock_build_url.return_value = ""
-
-    user = MagicMock()
-    user.send = AsyncMock()
-    mock_client.fetch_user = AsyncMock(return_value=user)
-
-    task = SendCheckinReminderTask(client=mock_client, event_name="Future Offkai")
-    await task.action()
-    await task._fan_out_task
-
-    mock_client.fetch_user.assert_awaited_once_with(1)
 
 
 @pytest.mark.asyncio

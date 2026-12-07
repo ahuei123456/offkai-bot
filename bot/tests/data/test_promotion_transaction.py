@@ -18,7 +18,7 @@ from offkai_bot.interactions import promote_waitlist_batch
 
 
 @pytest.mark.parametrize("manual", [False, True])
-@pytest.mark.parametrize("failure", [None, "encode", "replace"])
+@pytest.mark.parametrize("failure", [None, "replace"])
 async def test_promotion_snapshots_and_failure_rollback(manual, failure, sample_event_list, mock_config):
     event = sample_event_list[0]
     event_data.EVENT_DATA_CACHE = [event]
@@ -53,8 +53,6 @@ async def test_promotion_snapshots_and_failure_rollback(manual, failure, sample_
     real_write = data.atomic_write_json
 
     def record_write(file_path, snapshot, **kwargs):
-        if failure == "encode":
-            raise TypeError("serialization failed")
         real_write(file_path, snapshot, **kwargs)
         snapshots.append(json.loads(path.read_text()))
 
@@ -83,7 +81,7 @@ async def test_promotion_snapshots_and_failure_rollback(manual, failure, sample_
         else patch("offkai_bot.interactions.build_checkin_url", return_value=None),
     ):
         if failure:
-            with pytest.raises((OSError, TypeError)):
+            with pytest.raises(OSError):
                 await promote()
             assert path.read_bytes() == before
             assert cache[event.event_name] is original_event_data

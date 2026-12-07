@@ -5,27 +5,15 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ts from 'typescript'
 import { NextRequest } from 'next/server.js'
+// @ts-expect-error TS5097: explicit .ts extension is required by Node's native TypeScript runner.
+import { compileRoutes } from '../../tests/helpers.ts'
 
 test('actual promotion route requires organizer auth, preserves identity and never retries an uncertain commit', async () => {
-  const dir = fs.mkdtempSync(path.join(process.cwd(), 'node_modules', '.promotion-route-'))
+  const dir = compileRoutes({ prefix: '.promotion-route-', includeLib: false })
   const previousFetch = globalThis.fetch
   const previousKey = process.env.ADMIN_KEY
   const previousBotUrl = process.env.BOT_ADMIN_URL
   try {
-    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}')
-    function compile(source: string, dest: string) {
-      fs.mkdirSync(dest, { recursive: true })
-      for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
-        if (entry.isDirectory()) { compile(path.join(source, entry.name), path.join(dest, entry.name)); continue }
-        if (!entry.name.endsWith('.ts') || entry.name.endsWith('.test.ts')) continue
-        const code = ts.transpileModule(fs.readFileSync(path.join(source, entry.name), 'utf8'), {
-          compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-        }).outputText.replace(/(from\s+['"]|import\(['"])(\.[^'"]+)(['"])/g, '$1$2.js$3')
-          .replaceAll("'next/server'", "'next/server.js'")
-        fs.writeFileSync(path.join(dest, entry.name.replace(/\.ts$/, '.js')), code)
-      }
-    }
-    compile('app/api', path.join(dir, 'api'))
     const { POST } = await import(pathToFileURL(path.join(dir, 'api/registration/promote/route.js')).href)
     process.env.ADMIN_KEY = 'synthetic-admin'
     process.env.BOT_ADMIN_URL = 'http://synthetic-bot.invalid'

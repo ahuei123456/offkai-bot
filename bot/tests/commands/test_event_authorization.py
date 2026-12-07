@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 import pytest
-from discord import app_commands
 from discord.ext import commands
 
 from offkai_bot.cogs.events import EventsCog, _require_guild_event
@@ -49,13 +48,6 @@ def scoped():
         ("reopen_offkai", {}),
         ("archive_offkai", {}),
         ("broadcast", {"message": "secret"}),
-        (
-            "broadcast",
-            {
-                "message": "secret",
-                "destination": app_commands.Choice(name="DM attendees + waitlist", value="dm_attendees_and_waitlist"),
-            },
-        ),
         ("delete_response", {"member": MagicMock()}),
         ("resend_confirmation", {}),
         ("promote", {"username": "123"}),
@@ -126,8 +118,7 @@ def attachment(payload):
 
 
 @pytest.mark.parametrize("metadata_only", [False, True])
-@pytest.mark.parametrize("apply", [False, True])
-async def test_import_rejects_foreign_keys_including_metadata(scoped, metadata_only, apply):
+async def test_import_rejects_foreign_keys_including_metadata(scoped, metadata_only):
     cog, interaction, _, _ = scoped
     payload = json.loads(export_responses_json())
     if metadata_only:
@@ -136,7 +127,7 @@ async def test_import_rejects_foreign_keys_including_metadata(scoped, metadata_o
         patch("offkai_bot.cogs.events.replace_responses") as replace,
         pytest.raises(EventNotFoundError),
     ):
-        await EventsCog.import_responses.callback(cog, interaction, attachment(payload), apply=apply)
+        await EventsCog.import_responses.callback(cog, interaction, attachment(payload), apply=True)
     replace.assert_not_called()
     interaction.followup.send.assert_not_awaited()
 

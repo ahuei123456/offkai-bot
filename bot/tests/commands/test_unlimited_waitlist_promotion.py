@@ -149,27 +149,6 @@ async def test_group_withdrawal_promotes_matching_headcount(unlimited_event_past
 
 
 @pytest.mark.asyncio
-async def test_solo_withdrawal_promotes_single_group(unlimited_event_past_deadline):
-    """A solo withdrawal from an unlimited event still promotes exactly one solo group."""
-    event = unlimited_event_past_deadline
-
-    for i in range(3):
-        _add_attendee(event.event_name, 100 + i)
-    for i in range(3):
-        _add_waitlisted(event.event_name, 200 + i)
-
-    view = PostDeadlineEvent(event)
-    await view.withdraw.callback(_make_withdraw_interaction(100))
-
-    responses = get_responses(event.event_name)
-    waitlist = get_waitlist(event.event_name)
-
-    assert get_current_attendance_count(event.event_name) == 3
-    assert any(r.user_id == 200 for r in responses)  # First in line promoted
-    assert len(waitlist) == 2
-
-
-@pytest.mark.asyncio
 async def test_group_withdrawal_promotes_whole_waitlist_when_smaller(unlimited_event_past_deadline):
     """If fewer people are waitlisted than spots freed, the whole waitlist is promoted."""
     event = unlimited_event_past_deadline

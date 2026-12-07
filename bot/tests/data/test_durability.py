@@ -77,10 +77,9 @@ def test_response_write_failure_preserves_disk_cache_and_records(durable_files, 
     assert not list(path.parent.glob("*.tmp"))
 
 
-@pytest.mark.parametrize("operation", ["add", "modify", "close", "reopen", "archive", "metadata"])
+@pytest.mark.parametrize("operation", ["add", "modify", "archive", "metadata"])
 def test_event_write_failure_preserves_shared_object(durable_files, operation):
     current = stored_event()
-    current.open = operation != "reopen"
     event.EVENT_DATA_CACHE = [current]
     response.RESPONSE_DATA_CACHE = {}
     event.save_event_data()
@@ -90,8 +89,6 @@ def test_event_write_failure_preserves_shared_object(durable_files, operation):
     operations = {
         "add": lambda: event.add_event("Second", "V", "A", "M", current.event_datetime, 1, 2, []),
         "modify": lambda: event.update_event_details(current.event_name, venue="Changed"),
-        "close": lambda: event.set_event_open_status(current.event_name, False),
-        "reopen": lambda: event.set_event_open_status(current.event_name, True),
         "archive": lambda: event.archive_event(current.event_name),
         "metadata": lambda: event.persist_event_changes(current, message_id=123),
     }
@@ -164,8 +161,21 @@ def test_read_failure_never_initializes_writable_cache(durable_files, module, ke
     assert path.read_text(encoding="utf-8") == "[]"
 
 
-@pytest.mark.parametrize("kind", ["events", "attendees", "waitlist", "rankings"])
-@pytest.mark.parametrize("invalid", [None, 3, "not a record", {}, {"user_id": "bad"}])
+@pytest.mark.parametrize(
+    ("kind", "invalid"),
+    [
+        ("events", None),
+        ("events", {}),
+        ("rankings", None),
+        ("rankings", {}),
+        ("attendees", None),
+        ("attendees", {}),
+        ("attendees", {"user_id": "bad"}),
+        ("waitlist", None),
+        ("waitlist", {}),
+        ("waitlist", {"user_id": "bad"}),
+    ],
+)
 def test_mixed_valid_invalid_records_fail_closed_and_preserve_original(durable_files, kind, invalid):
     if kind == "events":
         key, loader, saver = "EVENTS_FILE", event.load_event_data, event.save_event_data

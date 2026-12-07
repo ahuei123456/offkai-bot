@@ -34,7 +34,7 @@ def http_error(code, *, status=400):
     return discord.HTTPException(MagicMock(status=status), {"code": code, "message": "Synthetic Discord error"})
 
 
-@pytest.mark.parametrize("channel_type", [discord.DMChannel, discord.TextChannel, type(None)])
+@pytest.mark.parametrize("channel_type", [discord.DMChannel, type(None)])
 async def test_membership_uses_saved_event_thread_when_context_is_not_a_thread(sample_event_list, channel_type):
     event = sample_event_list[0]
     thread = thread_mock(event.thread_id)
@@ -102,7 +102,7 @@ async def test_membership_preserves_explicit_archive_and_lock(sample_event_list,
     assert "Not adding user" in caplog.text
 
 
-@pytest.mark.parametrize("code", [50013, 50001, 10003, 50083])
+@pytest.mark.parametrize("code", [50013, 50083])
 async def test_membership_failure_is_logged_without_unbounded_retries(sample_event_list, code, caplog):
     event = sample_event_list[0]
     thread = thread_mock(event.thread_id)

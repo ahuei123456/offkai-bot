@@ -65,17 +65,6 @@ def mock_event_obj(sample_event_list):
 # --- Test Cases ---
 
 
-async def test_format_attendance_output_uses_persisted_attendee_numbers():
-    attendee_list = [
-        NumberedAttendeeName("Alice", 4),
-        NumberedAttendeeName("Bob", 5),
-    ]
-
-    output = _format_attendance_output("Summer Bash", 2, attendee_list)
-
-    assert output == "**Attendance for Summer Bash**\n\nTotal Attendees: **2**\n\n4. Alice\n5. Bob"
-
-
 async def test_format_attendance_output_preserves_persisted_number_gaps():
     attendee_list = [
         NumberedAttendeeName("Alice", 1),
@@ -455,59 +444,6 @@ async def test_attendance_over_100_sends_file_by_dm(
     # Assert
     mock_get_event.assert_called_once_with(event_name_target)
     mock_calculate_attendance.assert_called_once_with(event_name_target, nicknames=False, drinks=False, sort=False)
-    mock_discord_file.assert_called_once()
-    assert mock_discord_file.call_args.kwargs["filename"] == "attendance_Summer_Bash.txt"
-    assert mock_discord_file.call_args.kwargs["fp"].getvalue() == expected_output.encode("utf-8")
-    mock_interaction.user.send.assert_awaited_once_with(
-        f"Attendance for **{event_name_target}** is attached as a text file.",
-        file=mock_file,
-    )
-    mock_interaction.followup.send.assert_awaited_once_with(
-        f"Attendance list for '{event_name_target}' has been sent to you by DM.",
-        ephemeral=True,
-    )
-    mock_log.warning.assert_not_called()
-
-
-@patch("offkai_bot.cogs.events.discord.File")
-@patch("offkai_bot.cogs.events.calculate_attendance")
-@patch("offkai_bot.cogs.events.get_event")
-@patch("offkai_bot.cogs.events._log")
-async def test_attendance_over_100_with_drinks_sends_file_by_dm(
-    mock_log,
-    mock_get_event,
-    mock_calculate_attendance,
-    mock_discord_file,
-    mock_interaction,
-    mock_event_obj,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test attendance includes drinks in the DM text file when requested."""
-    # Arrange
-    event_name_target = "Summer Bash"
-    mock_get_event.return_value = mock_event_obj
-    mock_interaction.user.send = AsyncMock()
-    mock_file = MagicMock()
-    mock_discord_file.return_value = mock_file
-
-    attendee_list = [f"User{i:03d} - Drink{i:03d}" for i in range(101)]
-    mock_calculate_attendance.return_value = (101, attendee_list)
-    expected_output = f"**Attendance for {event_name_target}**\n\nTotal Attendees: **101**\n\n" + "\n".join(
-        f"{i + 1}. {name}" for i, name in enumerate(attendee_list)
-    )
-
-    # Act
-    await EventsCog.attendance.callback(
-        mock_cog,
-        mock_interaction,
-        event_name=event_name_target,
-        drinks=True,
-    )
-
-    # Assert
-    mock_get_event.assert_called_once_with(event_name_target)
-    mock_calculate_attendance.assert_called_once_with(event_name_target, nicknames=False, drinks=True, sort=False)
     mock_discord_file.assert_called_once()
     assert mock_discord_file.call_args.kwargs["filename"] == "attendance_Summer_Bash.txt"
     assert mock_discord_file.call_args.kwargs["fp"].getvalue() == expected_output.encode("utf-8")

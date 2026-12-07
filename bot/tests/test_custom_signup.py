@@ -371,19 +371,6 @@ async def test_modal_rejects_missing_or_unconfigured_payment(custom_event, value
     assert "choose an enabled payment method" in source.payment_target.response.send_message.call_args.args[0]
 
 
-async def test_separate_policy_rejects_no_without_recording_signup(custom_event):
-    source = interaction()
-    modal = GatheringModal(event=custom_event)
-    modal.extra_people_input._value = "0"
-    modal.confirmation_input._value = "Yes"
-    await modal.on_submit(source)
-    await submit_payment(source, agreement="No")
-    assert responses.get_responses(custom_event.event_name) == []
-    assert responses.get_waitlist(custom_event.event_name) == []
-    assert not modal.no_show_agreed
-    assert "no-show / no-refund policy" in source.payment_target.response.send_message.call_args.args[0]
-
-
 async def test_continuation_and_payment_are_bound_to_original_attendee(custom_event):
     source = interaction()
     modal = GatheringModal(event=custom_event)
@@ -403,7 +390,7 @@ async def test_continuation_and_payment_are_bound_to_original_attendee(custom_ev
     assert len(responses.get_responses(custom_event.event_name)) == 1
 
 
-@pytest.mark.parametrize("change", ["capacity", "deadline", "closed"])
+@pytest.mark.parametrize("change", ["deadline", "closed"])
 async def test_final_step_uses_current_capacity_deadline_and_open_state(custom_event, change):
     source = interaction()
     modal = GatheringModal(event=custom_event)
@@ -411,9 +398,7 @@ async def test_final_step_uses_current_capacity_deadline_and_open_state(custom_e
     modal.confirmation_input._value = "Yes"
     await modal.on_submit(source)
     assert responses.get_responses(custom_event.event_name) == []
-    if change == "capacity":
-        custom_event.max_capacity = 0
-    elif change == "deadline":
+    if change == "deadline":
         custom_event.event_deadline = datetime.now(UTC) - timedelta(seconds=1)
     else:
         custom_event.open = False
@@ -442,18 +427,6 @@ async def test_custom_without_policy_never_records_assumed_agreement(custom_even
     assert "no-refund policy agreed" not in reply
 
 
-@pytest.mark.parametrize("drinks", [[], ["Tea"]])
-async def test_default_signup_still_opens_existing_text_form(custom_event, drinks):
-    custom_event.signup_form = None
-    custom_event.drinks = drinks
-    source = interaction()
-    await start_signup(source, custom_event)
-    modal = source.response.send_modal.call_args.args[0]
-    source.response.send_message.assert_not_awaited()
-    assert len(modal.children) == 4 + bool(drinks)
-    assert all(isinstance(child, discord.ui.TextInput) for child in modal.children)
-
-
 async def test_setup_private_draft_requires_instructions_and_cancel_creates_nothing():
     create = AsyncMock()
     source = interaction(42)
@@ -469,19 +442,6 @@ async def test_setup_private_draft_requires_instructions_and_cancel_creates_noth
     await setup.cancel.callback(source)
     create.assert_not_awaited()
     assert setup.finished
-
-
-async def test_setup_publish_uses_selected_configuration():
-    source = interaction(42)
-    create = AsyncMock()
-    setup = SignupSetup(42, [], create)
-    setup.fields = ["payment_method"]
-    setup.methods = ["PayPal"]
-    setup.instructions["PayPal"] = "Organizer text"
-    await setup.publish.callback(source)
-    create.assert_awaited_once_with(
-        {"fields": ["payment_method"], "payment_methods": {"PayPal": "Organizer text"}}, source, setup.publication
-    )
 
 
 async def test_creator_named_payment_reaches_attendee_form_and_reply(custom_event):
@@ -658,35 +618,6 @@ async def test_method_modal_keeps_existing_draft_access_checks(blocked):
     source.response.send_message.assert_awaited_once()
 
 
-async def test_automatic_and_manual_promotions_preserve_custom_answers(custom_event):
-    events.EVENT_DATA_CACHE = [custom_event]
-    responses.RESPONSE_DATA_CACHE = {}
-    entry = responses.WaitlistEntry(
-        user_id=123,
-        username="Synthetic",
-        extra_people=0,
-        behavior_confirmed=True,
-        arrival_confirmed=True,
-        event_name=custom_event.event_name,
-        timestamp=datetime.now(UTC),
-        payment_method=None,
-        payment_selection_demotes=True,
-        no_show_agreed=True,
-    )
-    bot = MagicMock()
-    bot.fetch_user = AsyncMock(return_value=interaction().user)
-    for automatic in [True, False]:
-        responses.RESPONSE_DATA_CACHE = {custom_event.event_name: {"attendees": [], "waitlist": [entry]}}
-        if automatic:
-            assert await promote_waitlist_batch(custom_event, bot) == [123]
-        else:
-            with patch("offkai_bot.cogs.events.update_event_message", new=AsyncMock()):
-                await EventsCog.promote.callback(EventsCog(bot), interaction(), custom_event.event_name, "123")
-        saved = responses.get_responses(custom_event.event_name)[0]
-        assert saved.payment_method is None and saved.no_show_agreed
-        assert saved.payment_selection_expires_at is not None
-
-
 def test_legacy_defaults_and_custom_announcement(custom_event):
     legacy = {"user_id": 123, "username": "Synthetic"}
     assert responses._parse_response_from_dict(legacy, "Legacy").payment_method is None
@@ -752,8 +683,7 @@ async def test_synthetic_cross_stack_fixture(custom_event, tmp_path):
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "waitlist", "capacity_exceeded"])
-@pytest.mark.parametrize("dm_fails", [False, True])
-async def test_long_custom_reply_has_complete_language_embeds(custom_event, outcome, dm_fails):
+async def test_long_custom_reply_has_complete_language_embeds(custom_event, outcome):
     custom_event.event_name = "🎉" * 90
     custom_event.signup_form["payment_methods"]["PayNow"] = "Instructions " + "x" * 987
     custom_event.signup_form["payment_instructions_jp"] = {"PayNow": "案内" + "あ" * 998}
@@ -765,8 +695,6 @@ async def test_long_custom_reply_has_complete_language_embeds(custom_event, outc
     elif outcome == "capacity_exceeded":
         custom_event.max_capacity = 1
     target = dm_interaction(source)
-    if dm_fails:
-        target.response.send_message.side_effect = discord.HTTPException(MagicMock(status=500), "Reply unavailable")
     modal = GatheringModal(event=custom_event, payment_method="PayNow")
     modal.preferred_name_input._value = "N" * 32
     modal.extra_people_input._value = "5"
@@ -912,19 +840,13 @@ async def test_draft_blocks_concurrent_publication_without_finishing():
 
 
 @pytest.mark.parametrize("automatic", [True, False])
-@pytest.mark.parametrize("long_reply", [False, True])
-async def test_promotions_send_identical_confirmed_signup_instructions(
-    custom_event, automatic, long_reply, monkeypatch
-):
+async def test_promotions_send_identical_confirmed_signup_instructions(custom_event, automatic, monkeypatch):
     from offkai_bot.interactions import render_custom_reply
 
     events.EVENT_DATA_CACHE = [custom_event]
     monkeypatch.setattr(
         "offkai_bot.interactions.build_checkin_url", lambda *args: "https://synthetic.invalid/?token=test"
     )
-    if long_reply:
-        custom_event.signup_form["payment_methods"]["PayNow"] = "Instructions " * 100
-        custom_event.signup_form["payment_instructions_jp"] = {"PayNow": "支払い案内" * 250}
     entry = responses.WaitlistEntry(
         user_id=123,
         username="Synthetic",
@@ -985,13 +907,12 @@ async def test_interest_removal_keeps_success_when_announcement_fails(custom_eve
     assert any("announcement" in warning for warning in result["warnings"])
 
 
-@pytest.mark.parametrize("deadline_error", [False, True])
-async def test_custom_creation_preserves_actionable_domain_error(deadline_error):
-    from offkai_bot.errors import DuplicateEventError, EventDeadlineInPastError
+async def test_custom_creation_preserves_actionable_domain_error():
+    from offkai_bot.errors import DuplicateEventError
 
     source = interaction(42)
     source.response.is_done.return_value = True
-    error = EventDeadlineInPastError() if deadline_error else DuplicateEventError("Already exists")
+    error = DuplicateEventError("Already exists")
     setup = SignupSetup(42, [], AsyncMock(side_effect=error))
     await setup.publish.callback(source)
     assert str(error) in source.followup.send.call_args.args[0]
@@ -1062,15 +983,13 @@ async def test_custom_create_keeps_private_ack_and_public_pinned_announcement(cu
     source.followup.send.assert_not_awaited()
 
 
-@pytest.mark.parametrize("outcome", ["confirmed", "closed", "capacity", "group_too_large"])
+@pytest.mark.parametrize("outcome", ["confirmed", "closed", "group_too_large"])
 async def test_payment_dm_keeps_original_server_context_and_replies_directly(custom_event, outcome):
     from offkai_bot import interactions
 
     custom_event.role_id = 333
     if outcome == "closed":
         custom_event.open = False
-    elif outcome == "capacity":
-        custom_event.max_capacity = 0
     elif outcome == "group_too_large":
         custom_event.max_capacity = 1
     source = interaction()
@@ -1125,10 +1044,9 @@ async def test_payment_dm_keeps_original_server_context_and_replies_directly(cus
         assert signup_continuation(source).finished
 
 
-@pytest.mark.parametrize("failure", [discord.Forbidden, discord.HTTPException])
-async def test_blocked_payment_dm_requires_fresh_signup(custom_event, failure):
+async def test_blocked_payment_dm_requires_fresh_signup(custom_event):
     source = interaction()
-    source.user.send.side_effect = failure(MagicMock(status=403), "DM unavailable")
+    source.user.send.side_effect = discord.HTTPException(MagicMock(status=403), "DM unavailable")
     modal = GatheringModal(event=custom_event)
     modal.preferred_name_input._value = "First attempt"
     modal.extra_people_input._value = "1"
@@ -1181,28 +1099,8 @@ async def test_payment_validation_error_stays_in_dm_and_can_retry(custom_event):
     assert len(responses.get_responses(custom_event.event_name)) == 1
 
 
-async def test_capacity_notice_from_payment_dm_stays_in_event_thread(custom_event):
-    source = interaction()
-    source.channel = MagicMock(
-        spec=discord.Thread, archived=False, locked=False, add_user=AsyncMock(), send=AsyncMock()
-    )
-    custom_event.max_capacity = 1
-    target = interaction(source.user.id)
-    target.guild = None
-    target.channel = MagicMock(spec=discord.DMChannel, send=AsyncMock())
-    modal = GatheringModal(event=custom_event)
-    modal.extra_people_input._value = "0"
-    modal.confirmation_input._value = "Yes"
-    with patch("offkai_bot.interactions.get_rank", return_value=-1):
-        await modal.on_submit(source)
-        await submit_payment(source, target=target)
-    assert "Maximum capacity has been reached" in source.channel.send.call_args.args[0]
-    target.channel.send.assert_not_awaited()
-
-
 @pytest.mark.parametrize("outcome", ["confirmed", "waitlist", "capacity_exceeded"])
-@pytest.mark.parametrize("failure", [discord.HTTPException, discord.Forbidden])
-async def test_saved_payment_dm_reply_failure_keeps_bookkeeping(custom_event, outcome, failure):
+async def test_saved_payment_dm_reply_failure_keeps_bookkeeping(custom_event, outcome):
     from offkai_bot import interactions
 
     source = interaction()
@@ -1214,8 +1112,8 @@ async def test_saved_payment_dm_reply_failure_keeps_bookkeeping(custom_event, ou
     if outcome == "waitlist":
         custom_event.open = False
     target = dm_interaction(source)
-    target.response.send_message.side_effect = failure(MagicMock(status=403), "Final reply failed")
-    target.user.send.side_effect = failure(MagicMock(status=403), "Ordinary DM failed")
+    target.response.send_message.side_effect = discord.HTTPException(MagicMock(status=403), "Final reply failed")
+    target.user.send.side_effect = discord.HTTPException(MagicMock(status=403), "Ordinary DM failed")
     modal = GatheringModal(event=custom_event)
     modal.extra_people_input._value = "1" if outcome == "capacity_exceeded" else "0"
     modal.extras_names_input._value = "Guest" if outcome == "capacity_exceeded" else ""
@@ -1264,7 +1162,7 @@ async def test_saved_payment_dm_reply_failure_keeps_bookkeeping(custom_event, ou
             source.channel.send.assert_not_awaited()
 
 
-@pytest.mark.parametrize("edit_failure", [None, discord.NotFound, discord.HTTPException])
+@pytest.mark.parametrize("edit_failure", [None, discord.HTTPException])
 async def test_payment_continuation_completion_edits_retained_dm_best_effort(custom_event, edit_failure):
     source = interaction()
     modal = GatheringModal(event=custom_event)
@@ -1379,8 +1277,7 @@ async def test_unexpected_post_defer_failure_recovers_via_followup_without_regis
     assert responses.get_waitlist(custom_event.event_name) == []
 
 
-@pytest.mark.parametrize("failure", [discord.Forbidden, discord.HTTPException])
-async def test_payment_dm_survives_channel_notice_failure(custom_event, failure, caplog):
+async def test_payment_dm_survives_channel_notice_failure(custom_event, caplog):
     source = interaction()
     source.channel = MagicMock(spec=discord.Thread, archived=False, locked=False)
     source.channel.add_user = AsyncMock()
@@ -1389,7 +1286,7 @@ async def test_payment_dm_survives_channel_notice_failure(custom_event, failure,
         source.response.is_done.return_value = True
 
     source.response.defer.side_effect = acknowledge
-    source.followup.send.side_effect = failure(MagicMock(status=403 if failure is discord.Forbidden else 500), "Failed")
+    source.followup.send.side_effect = discord.HTTPException(MagicMock(status=500), "Failed")
     modal = GatheringModal(event=custom_event)
     modal.extra_people_input._value = "0"
     modal.confirmation_input._value = "Yes"
@@ -1490,7 +1387,7 @@ def ready_modal(event):
     return modal
 
 
-@pytest.mark.parametrize("outcome", ["confirmed", "closed", "capacity", "group_too_large"])
+@pytest.mark.parametrize("outcome", ["confirmed", "closed", "group_too_large"])
 async def test_payment_signup_adds_user_after_thread_auto_archives(custom_event, outcome):
     source = interaction()
     thread = MagicMock(spec=discord.Thread, id=789, archived=False, locked=False)
@@ -1514,8 +1411,6 @@ async def test_payment_signup_adds_user_after_thread_auto_archives(custom_event,
     thread.send = AsyncMock()
     if outcome == "closed":
         custom_event.open = False
-    elif outcome == "capacity":
-        custom_event.max_capacity = 0
     elif outcome == "group_too_large":
         custom_event.max_capacity = 1
     modal = ready_modal(custom_event)

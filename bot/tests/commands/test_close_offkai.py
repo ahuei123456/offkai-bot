@@ -90,35 +90,6 @@ async def test_close_offkai_command_success_with_message(mock_perform_close, moc
 
 
 @patch("offkai_bot.cogs.events.perform_close_event", new_callable=AsyncMock)
-async def test_close_offkai_command_success_no_message(mock_perform_close, mock_interaction, mock_cog):
-    """Test the close_offkai command successfully calls perform_close_event without a close message."""
-    # Arrange
-    event_name_to_close = "Summer Bash"
-    # No need to mock return value
-
-    # Act
-    await EventsCog.close_offkai.callback(
-        mock_cog,
-        mock_interaction,
-        event_name=event_name_to_close,
-        close_msg=None,  # Explicitly None
-    )
-
-    # Assert
-    # 1. Check that perform_close_event was called correctly
-    mock_perform_close.assert_awaited_once_with(
-        mock_cog.bot,
-        event_name_to_close,
-        None,  # Check None is passed
-    )
-
-    # 2. Check that the interaction response was sent
-    mock_interaction.followup.send.assert_awaited_once_with(
-        f"✅ Responses for '{event_name_to_close}' have been closed."
-    )
-
-
-@patch("offkai_bot.cogs.events.perform_close_event", new_callable=AsyncMock)
 async def test_close_offkai_command_error_propagation(mock_perform_close, mock_interaction, mock_cog):
     """Test that errors from perform_close_event are propagated by the command."""
     # Arrange

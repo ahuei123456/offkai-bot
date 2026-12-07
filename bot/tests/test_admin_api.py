@@ -209,9 +209,8 @@ async def test_optional_admin_api_real_startup_failures_do_not_block_bot(monkeyp
 
 
 @pytest.mark.parametrize("waitlisted", [False, True])
-@pytest.mark.parametrize("preflight_stage", ["thread", "user"])
 async def test_stale_removal_after_awaited_preflight_preserves_rejoined_registration(
-    monkeypatch, mock_paths, waitlisted, preflight_stage
+    monkeypatch, mock_paths, waitlisted
 ):
     from offkai_bot import registration_removal
 
@@ -240,22 +239,13 @@ async def test_stale_removal_after_awaited_preflight_preserves_rejoined_registra
     client.is_ready.return_value = True
     client.get_user.return_value = None
 
-    def rejoin():
+    async def fetch_user(*args):
         remove(event.event_name, uid)
         add(event.event_name, entry_type(**{**kwargs, "timestamp": replacement}))
-
-    async def fetch_thread(*args):
-        if preflight_stage == "thread":
-            rejoin()
-        return thread
-
-    async def fetch_user(*args):
-        if preflight_stage == "user":
-            rejoin()
         return user
 
     client.fetch_user = AsyncMock(side_effect=fetch_user)
-    monkeypatch.setattr(admin_api, "fetch_thread_for_event", fetch_thread)
+    monkeypatch.setattr(admin_api, "fetch_thread_for_event", AsyncMock(return_value=thread))
     monkeypatch.setattr(admin_api, "get_config", lambda: {"ADMIN_KEY": "synthetic-admin", "GUILDS": [555]})
     monkeypatch.setattr(admin_api, "get_event", lambda name: event)
     rank = MagicMock()

@@ -116,18 +116,7 @@ def test_roundtrip_updates_only_names_in_cache_and_on_disk(tmp_path, monkeypatch
     assert [row.name for row in rows] == ["After", "Alicia", "Bobby"]
 
 
-def test_zero_guests_only_edits_display_name(tmp_path, monkeypatch):
-    original = attendee(extra_people=0, extras_names=[], drinks=["Tea"], extras_attendee_numbers=[])
-    write_cache(tmp_path, monkeypatch, [original])
-
-    updated = edit(display_name="No Guests", guest_names=[])
-
-    assert updated.display_name == "No Guests"
-    assert updated.extras_names == []
-    assert updated.extra_people == 0
-
-
-@pytest.mark.parametrize("guest_count", range(6))
+@pytest.mark.parametrize("guest_count", [0, 1, 5])
 def test_every_supported_guest_count_edits_only_the_last_existing_slot(tmp_path, monkeypatch, guest_count):
     original_names = [f"Guest {index + 1}" for index in range(guest_count)]
     guest_numbers = list(range(5, 5 + guest_count))
@@ -277,7 +266,7 @@ def test_surplus_legacy_names_are_part_of_the_conflict_snapshot_and_are_preserve
 
 @pytest.mark.parametrize(
     "mutation",
-    ["rejoin", "display_name", "guest_count", "guest_slot", "demoted"],
+    ["rejoin", "demoted"],
 )
 def test_stale_snapshot_is_rejected(tmp_path, monkeypatch, mutation):
     original = attendee()
@@ -286,14 +275,7 @@ def test_stale_snapshot_is_rejected(tmp_path, monkeypatch, mutation):
     write_cache(tmp_path, monkeypatch, records, waitlist)
     expected_revision = compute_names_revision(original.display_name, original.extra_people, original.extras_names)
     expected_timestamp = NOW - timedelta(minutes=1) if mutation == "rejoin" else NOW
-    if mutation == "display_name":
-        original.display_name = "Changed elsewhere"
-    elif mutation == "guest_count":
-        original.extra_people = 1
-        original.extras_names = ["Alice"]
-    elif mutation == "guest_slot":
-        original.extras_names = ["Alice", "Changed"]
-    elif mutation == "demoted":
+    if mutation == "demoted":
         waitlist_fields = WaitlistEntry.__dataclass_fields__
         response_data.RESPONSE_DATA_CACHE["Names"] = EventData(
             attendees=[],

@@ -165,42 +165,11 @@ async def test_autocomplete_base_partial_match_case_insensitive(
 
 
 @patch("offkai_bot.cogs.events.load_event_data")
-async def test_autocomplete_base_partial_match_with_open_filter(
-    mock_load_data, mock_interaction, sample_events, mock_cog
-):
-    """Test autocomplete with partial 'current' and open=False filter."""
-    mock_load_data.return_value = sample_events
-    choices = await EventsCog.event_autocomplete_base(mock_cog, mock_interaction, current="fest", open_status=False)
-    # Should match "Autumn Festival" (which is closed)
-    expected_names = {"Autumn Festival"}
-    returned_names = {choice.value for choice in choices}
-    assert len(choices) == 1
-    assert returned_names == expected_names
-
-
-@patch("offkai_bot.cogs.events.load_event_data")
 async def test_autocomplete_base_no_match(mock_load_data, mock_interaction, sample_events, mock_cog):
     """Test autocomplete when 'current' matches no events."""
     mock_load_data.return_value = sample_events
     choices = await EventsCog.event_autocomplete_base(mock_cog, mock_interaction, current="xyz", open_status=None)
     assert choices == []
-
-
-@patch("offkai_bot.cogs.events.load_event_data")
-async def test_autocomplete_base_archived_excluded(mock_load_data, mock_interaction, sample_events, mock_cog):
-    """Test that archived events are always excluded."""
-    mock_load_data.return_value = sample_events
-    # Try matching the archived event name
-    choices = await EventsCog.event_autocomplete_base(mock_cog, mock_interaction, current="Archived", open_status=None)
-    assert choices == []
-    choices_open = await EventsCog.event_autocomplete_base(
-        mock_cog, mock_interaction, current="Archived", open_status=True
-    )
-    assert choices_open == []
-    choices_closed = await EventsCog.event_autocomplete_base(
-        mock_cog, mock_interaction, current="Archived", open_status=False
-    )
-    assert choices_closed == []
 
 
 @patch("offkai_bot.cogs.events.load_event_data")

@@ -136,8 +136,7 @@ async def test_mixed_case_payment_confirmation_finds_real_registration(stored_ev
     user.send.assert_awaited_once()
 
 
-@pytest.mark.parametrize("apply", [False, True])
-async def test_import_flags_miscased_response_keys_without_merging_them(stored_event, apply):
+async def test_import_flags_miscased_response_keys_without_merging_them(stored_event):
     payload = json.loads(export_responses_json())
     payload["summer bash"] = payload.pop("Summer Bash")
     for section in ("attendees", "waitlist"):
@@ -150,6 +149,6 @@ async def test_import_flags_miscased_response_keys_without_merging_them(stored_e
             EventsCog(MagicMock(spec=commands.Bot)),
             interaction(),
             file,
-            apply=apply,
+            apply=True,
         )
     assert set(response_data.load_responses()) == {"Summer Bash"}

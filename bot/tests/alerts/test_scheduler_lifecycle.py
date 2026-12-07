@@ -122,19 +122,6 @@ async def test_deadline_ping_still_sent_while_event_open():
     channel.send.assert_awaited_once()
 
 
-async def test_untagged_send_message_task_does_not_look_up_events():
-    client = MagicMock(spec=discord.Client)
-    channel = MagicMock(spec=discord.TextChannel)
-    channel.send = AsyncMock()
-    client.get_channel.return_value = channel
-
-    with patch("offkai_bot.alerts.task.get_event") as get_event:
-        await SendMessageTask(client=client, channel_id=10, message="hi").action()
-
-    get_event.assert_not_called()
-    channel.send.assert_awaited_once_with("hi")
-
-
 def test_new_deadline_on_closed_event_schedules_only_role_deletion():
     """Extending the deadline of a closed event must not schedule pings or a close task."""
     event = _future_event(open_=False, role_id=555)

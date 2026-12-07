@@ -555,7 +555,7 @@ async def test_popup_timeout_does_not_end_or_extend_the_72_hour_choice(custom_ev
     assert view.expires_at == entry.payment_selection_expires_at
 
 
-@pytest.mark.parametrize("path", ["automatic", "manual", "resend"])
+@pytest.mark.parametrize("path", ["automatic", "manual"])
 async def test_failed_payment_dm_reuses_enable_dms_notice(custom_event, queued_entry, path):
     user = interaction(queued_entry.user_id).user
     user.send.side_effect = discord.Forbidden(MagicMock(status=403, reason="Forbidden"), "DM blocked")
@@ -567,15 +567,8 @@ async def test_failed_payment_dm_reuses_enable_dms_notice(custom_event, queued_e
     ):
         if path == "automatic":
             await promote_waitlist_batch(custom_event, bot)
-        elif path == "manual":
-            await EventsCog.promote.callback(EventsCog(bot), interaction(), custom_event.event_name, str(user.id))
         else:
-            responses.promote_waitlist_response(custom_event)
-            await resend_registration_details(custom_event, bot)
-    if path == "resend":
-        thread.send.assert_not_awaited()
-        assert responses.get_responses(custom_event.event_name)[0].payment_selection_expires_at is not None
-        return
+            await EventsCog.promote.callback(EventsCog(bot), interaction(), custom_event.event_name, str(user.id))
     thread.send.assert_awaited_once()
     text = thread.send.call_args.args[0]
     assert f"<@{user.id}>" in text

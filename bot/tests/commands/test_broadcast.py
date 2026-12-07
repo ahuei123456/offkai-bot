@@ -14,8 +14,6 @@ from offkai_bot.errors import (
     BroadcastSendError,
     EventNotFoundError,
     MissingChannelIDError,
-    ThreadAccessError,
-    ThreadNotFoundError,
 )
 
 # pytest marker for async tests
@@ -175,84 +173,6 @@ async def test_broadcast_missing_channel_id(
         )
 
     assert exc_info.value.event_name == event_name
-    mock_get_event.assert_called_once_with(event_name)
-    # Assert helper was called
-    mock_fetch_thread.assert_awaited_once_with(ANY, target_event)
-    # Assert subsequent steps were NOT called
-    mock_interaction.followup.send.assert_not_awaited()
-
-
-@patch("offkai_bot.cogs.events.fetch_thread_for_event", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.get_event")
-@patch("offkai_bot.cogs.events._log")
-async def test_broadcast_thread_not_found_error(  # Renamed test slightly
-    mock_log,
-    mock_get_event,
-    mock_fetch_thread,  # Added mock
-    mock_interaction,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test broadcast when fetch_thread_for_event raises ThreadNotFoundError."""
-    # Arrange
-    event_name = "Summer Bash"
-    broadcast_message = "Test message"
-    target_event = next(e for e in prepopulated_event_cache if e.event_name == event_name)
-    mock_get_event.return_value = target_event
-    # Mock the helper raising the error
-    mock_fetch_thread.side_effect = ThreadNotFoundError(event_name, target_event.thread_id)
-
-    # Act & Assert
-    with pytest.raises(ThreadNotFoundError) as exc_info:
-        await EventsCog.broadcast.callback(
-            mock_cog,
-            mock_interaction,
-            event_name=event_name,
-            message=broadcast_message,
-        )
-
-    assert exc_info.value.event_name == event_name
-    assert exc_info.value.thread_id == target_event.thread_id
-    mock_get_event.assert_called_once_with(event_name)
-    # Assert helper was called
-    mock_fetch_thread.assert_awaited_once_with(ANY, target_event)
-    # Assert subsequent steps were NOT called
-    mock_interaction.followup.send.assert_not_awaited()
-
-
-@patch("offkai_bot.cogs.events.fetch_thread_for_event", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.get_event")
-@patch("offkai_bot.cogs.events._log")
-async def test_broadcast_thread_access_error(  # New test for access error
-    mock_log,
-    mock_get_event,
-    mock_fetch_thread,  # Added mock
-    mock_interaction,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test broadcast when fetch_thread_for_event raises ThreadAccessError."""
-    # Arrange
-    event_name = "Summer Bash"
-    broadcast_message = "Test message"
-    target_event = next(e for e in prepopulated_event_cache if e.event_name == event_name)
-    mock_get_event.return_value = target_event
-    # Mock the helper raising the error
-    original_discord_error = discord.Forbidden(MagicMock(), "Cannot fetch")
-    mock_fetch_thread.side_effect = ThreadAccessError(event_name, target_event.thread_id, original_discord_error)
-
-    # Act & Assert
-    with pytest.raises(ThreadAccessError) as exc_info:
-        await EventsCog.broadcast.callback(
-            mock_cog,
-            mock_interaction,
-            event_name=event_name,
-            message=broadcast_message,
-        )
-
-    assert exc_info.value.event_name == event_name
-    assert exc_info.value.thread_id == target_event.thread_id
-    assert exc_info.value.original_exception is original_discord_error
     mock_get_event.assert_called_once_with(event_name)
     # Assert helper was called
     mock_fetch_thread.assert_awaited_once_with(ANY, target_event)

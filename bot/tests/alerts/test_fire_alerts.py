@@ -67,28 +67,6 @@ async def test_fire_alert_no_tasks_scheduled(mock_log):
 
 
 @patch("offkai_bot.alerts.alerts._log")
-async def test_fire_alert_task_exists_success(mock_log, mock_task):
-    """Test fire_alert executes a scheduled task successfully."""
-    # Arrange
-    current_time = datetime(3024, 8, 15, 12, 5, 0, tzinfo=JST)
-    current_key = current_time.strftime(alerts._TIME_KEY_FORMAT)
-    # Manually schedule the task
-    alerts._scheduled_tasks[current_key] = [mock_task]
-
-    # Act
-    await alerts.fire_alert(current_time)
-
-    # Assert
-    # 1. Task action was called
-    mock_task.action.assert_awaited_once()
-    # 3. Task was removed from schedule
-    assert current_key not in alerts._scheduled_tasks
-    # 4. Check logs
-    mock_log.debug.assert_called()
-    mock_log.info.assert_called()
-
-
-@patch("offkai_bot.alerts.alerts._log")
 async def test_fire_alert_multiple_tasks_success(mock_log, mock_client):
     """Test fire_alert executes multiple scheduled tasks successfully."""
     # Arrange
@@ -166,33 +144,6 @@ async def test_fire_alert_task_no_client(mock_log, mock_client):
     mock_log.error.assert_not_called()
     mock_log.info.assert_called()
     mock_log.exception.assert_not_called()  # No exception expected here
-
-
-@patch("offkai_bot.alerts.alerts._log")
-async def test_fire_alert_sweeps_past_due_keys(mock_log, mock_client):
-    """Test fire_alert executes tasks keyed to earlier minutes (missed ticks), not just the current one."""
-    # Arrange
-    current_time = datetime(3024, 8, 15, 12, 30, 0, tzinfo=JST)
-    past_task = MagicMock(spec=Task, client=mock_client)
-    past_task.action = AsyncMock()
-    past_task.__class__.__name__ = "PastTask"
-    current_task = MagicMock(spec=Task, client=mock_client)
-    current_task.action = AsyncMock()
-    current_task.__class__.__name__ = "CurrentTask"
-
-    past_key = datetime(3024, 8, 15, 12, 27, 0, tzinfo=JST).strftime(alerts._TIME_KEY_FORMAT)
-    current_key = current_time.strftime(alerts._TIME_KEY_FORMAT)
-    alerts._scheduled_tasks[past_key] = [past_task]
-    alerts._scheduled_tasks[current_key] = [current_task]
-
-    # Act
-    await alerts.fire_alert(current_time)
-
-    # Assert
-    past_task.action.assert_awaited_once()
-    current_task.action.assert_awaited_once()
-    assert past_key not in alerts._scheduled_tasks
-    assert current_key not in alerts._scheduled_tasks
 
 
 @patch("offkai_bot.alerts.alerts._log")

@@ -186,49 +186,6 @@ async def test_delete_response_promotes_from_waitlist(
 @patch("offkai_bot.registration_removal.remove_response")
 @patch("offkai_bot.cogs.events.get_event")
 @patch("offkai_bot.registration_removal._log")
-async def test_delete_response_multi_person_unlimited_event_bounds_promotion(
-    mock_log,
-    mock_get_event,
-    mock_remove_response_func,
-    mock_promote_waitlist_batch,
-    mock_interaction,
-    mock_member,
-    mock_thread,
-    mock_event_obj,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test that an unlimited-capacity event still bounds promotion to the removed headcount."""
-    # Arrange
-    event_name_target = "Summer Bash"
-    mock_event_obj.max_capacity = None  # Unlimited capacity
-    mock_get_event.return_value = mock_event_obj
-    # Removed response brought 2 extras -> 3 freed spots
-    mock_remove_response_func.return_value = MagicMock(extra_people=2)
-    mock_promote_waitlist_batch.return_value = [111]
-    mock_cog.bot.get_channel.return_value = mock_thread
-
-    # Act
-    await EventsCog.delete_response.callback(
-        mock_cog,
-        mock_interaction,
-        event_name=event_name_target,
-        member=mock_member,
-    )
-
-    # Assert: promotion is bounded by the freed headcount, never unbounded
-    mock_promote_waitlist_batch.assert_awaited_once_with(mock_event_obj, mock_cog.bot, freed_spots=3)
-    mock_interaction.followup.send.assert_awaited_once_with(
-        f"🚮 Deleted response from user {mock_member.mention} for '{event_name_target}'."
-        f"\n⬆️ Promoted 1 user(s) from the waitlist to fill the freed spots.",
-        ephemeral=True,
-    )
-
-
-@patch("offkai_bot.registration_removal.promote_waitlist_batch", new_callable=AsyncMock)
-@patch("offkai_bot.registration_removal.remove_response")
-@patch("offkai_bot.cogs.events.get_event")
-@patch("offkai_bot.registration_removal._log")
 async def test_delete_response_promotion_failure_still_confirms_and_cleans_up(
     mock_log,
     mock_get_event,

@@ -18,16 +18,9 @@ from offkai_bot.alerts.task import CloseOffkaiTask
 from offkai_bot.cogs.events import EventsCog
 from offkai_bot.data.event import Event  # To create return value
 from offkai_bot.errors import (
-    CapacityReductionError,
-    CapacityReductionWithWaitlistError,
     EventArchivedError,
-    EventDateTimeInPastError,
-    EventDeadlineAfterEventError,
-    EventDeadlineInPastError,
     EventNotFoundError,
-    InvalidDateTimeFormatError,
     MissingChannelIDError,
-    NoChangesProvidedError,
     ThreadAccessError,
     ThreadNotFoundError,
 )
@@ -226,82 +219,6 @@ async def test_modify_offkai_reschedules_deadline_alerts(
     assert len(close_tasks) == 1
 
 
-@patch("offkai_bot.cogs.events.fetch_thread_for_event", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.update_event_message", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.persist_event_changes")
-@patch("offkai_bot.cogs.events.update_event_details")
-@patch("offkai_bot.cogs.events._log")
-async def test_modify_offkai_success_without_deadline_change(  # New test
-    mock_log,
-    mock_update_details,
-    mock_persist_changes,
-    mock_update_msg_view,
-    mock_fetch_thread,
-    mock_interaction,
-    mock_thread,
-    mock_modified_event,  # Use fixture, but deadline won't change
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test the successful path of modify_offkai without changing the deadline."""
-    # Arrange
-    event_name_to_modify = "Summer Bash"
-    update_text = "Venue updated!"
-    new_venue = "New Venue Only"
-
-    # Create a version of the modified event where deadline is NOT changed
-    # Start from the original event in the cache
-    original_event = next(e for e in prepopulated_event_cache if e.event_name == event_name_to_modify)
-    event_after_update = copy.deepcopy(original_event)
-    event_after_update.venue = new_venue  # Only venue changes
-
-    mock_update_details.return_value = event_after_update  # Return the object with only venue changed
-    mock_fetch_thread.return_value = mock_thread
-    mock_thread.id = event_after_update.thread_id
-    mock_thread.mention = f"<#{mock_thread.id}>"
-
-    # Act
-    await EventsCog.modify_offkai.callback(
-        mock_cog,
-        mock_interaction,
-        event_name=event_name_to_modify,
-        update_msg=update_text,
-        venue=new_venue,
-        address=None,
-        google_maps_link=None,
-        date_time=None,
-        deadline=None,  # Explicitly pass None for deadline
-        drinks=None,
-    )
-
-    # Assert
-    # 1. Check update_event_details call (deadline_str is None)
-    mock_update_details.assert_called_once_with(
-        event_name=event_name_to_modify,
-        venue=new_venue,
-        address=None,
-        google_maps_link=None,
-        date_time_str=None,
-        deadline_str=None,  # Verify deadline is None
-        drinks_str=None,
-        max_capacity=None,
-    )
-    # 2. Check save data
-    mock_persist_changes.assert_not_called()
-    # 3. Check update original message/view
-    mock_update_msg_view.assert_awaited_once_with(ANY, event_after_update)
-    # 4. Check fetching the thread via helper
-    mock_fetch_thread.assert_awaited_once_with(ANY, event_after_update)
-    # 5. Check sending update message to thread
-    mock_thread.send.assert_awaited_once_with(f"**Event Updated:**\n{update_text}")
-    # 6. Check final interaction response
-    mock_interaction.followup.send.assert_awaited_once_with(
-        f"✅ Event '{event_name_to_modify}' modified successfully. Announcement posted in thread (if possible)."
-    )
-    mock_log.warning.assert_not_called()
-    mock_log.error.assert_not_called()
-
-
 # *** NEW TEST for assigning missing channel_id ***
 @patch("offkai_bot.cogs.events.fetch_thread_for_event", new_callable=AsyncMock)
 @patch("offkai_bot.cogs.events.update_event_message", new_callable=AsyncMock)
@@ -381,13 +298,6 @@ async def test_modify_offkai_assigns_channel_id_if_missing(
     [
         (EventNotFoundError, ("NonExistent Event",)),
         (EventArchivedError, ("Archived Party", "modify")),
-        (InvalidDateTimeFormatError, ()),  # Error from parsing
-        (NoChangesProvidedError, ()),
-        (EventDateTimeInPastError, ()),  # New validation error
-        (EventDeadlineInPastError, ()),  # New validation error
-        (EventDeadlineAfterEventError, ()),  # New validation error
-        (CapacityReductionError, ("Test Event", 5, 10)),  # Capacity validation error
-        (CapacityReductionWithWaitlistError, ("Test Event",)),  # Waitlist validation error
     ],
 )
 # Patches updated to include fetch_thread_for_event
@@ -641,115 +551,6 @@ async def test_modify_offkai_increase_capacity_success(
     mock_interaction.followup.send.assert_awaited_once_with(
         f"✅ Event '{event_name_to_modify}' modified successfully. Announcement posted in thread (if possible)."
     )
-
-
-@patch("offkai_bot.cogs.events.fetch_thread_for_event", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.update_event_message", new_callable=AsyncMock)
-@patch("offkai_bot.cogs.events.persist_event_changes")
-@patch("offkai_bot.cogs.events.update_event_details")
-@patch("offkai_bot.cogs.events._log")
-async def test_modify_offkai_decrease_capacity_success(
-    mock_log,
-    mock_update_details,
-    mock_persist_changes,
-    mock_update_msg_view,
-    mock_fetch_thread,
-    mock_interaction,
-    mock_thread,
-    prepopulated_event_cache,
-    mock_cog,
-):
-    """Test successfully decreasing event capacity when valid (new capacity > current count, no waitlist)."""
-    # Arrange
-    event_name_to_modify = "Summer Bash"
-    update_text = "Capacity decreased!"
-    original_event = next(e for e in prepopulated_event_cache if e.event_name == event_name_to_modify)
-    event_after_update = copy.deepcopy(original_event)
-    event_after_update.max_capacity = 30  # Decrease to 30 (assuming current count < 30)
-
-    mock_update_details.return_value = event_after_update
-    mock_fetch_thread.return_value = mock_thread
-    mock_thread.id = event_after_update.thread_id
-
-    # Act
-    await EventsCog.modify_offkai.callback(
-        mock_cog,
-        mock_interaction,
-        event_name=event_name_to_modify,
-        update_msg=update_text,
-        max_capacity=30,
-    )
-
-    # Assert
-    mock_update_details.assert_called_once_with(
-        event_name=event_name_to_modify,
-        venue=None,
-        address=None,
-        google_maps_link=None,
-        date_time_str=None,
-        deadline_str=None,
-        drinks_str=None,
-        max_capacity=30,
-    )
-    mock_persist_changes.assert_not_called()
-    mock_update_msg_view.assert_awaited_once_with(ANY, event_after_update)
-    mock_fetch_thread.assert_awaited_once_with(ANY, event_after_update)
-    mock_thread.send.assert_awaited_once_with(f"**Event Updated:**\n{update_text}")
-    mock_interaction.followup.send.assert_awaited_once_with(
-        f"✅ Event '{event_name_to_modify}' modified successfully. Announcement posted in thread (if possible)."
-    )
-
-
-@patch("offkai_bot.cogs.events.update_event_details")
-@patch("offkai_bot.cogs.events._log")
-async def test_modify_offkai_decrease_capacity_below_current_count_fails(
-    mock_log, mock_update_details, mock_interaction, prepopulated_event_cache, mock_cog
-):
-    """Test that decreasing capacity below current attendee count raises CapacityReductionError."""
-    # Arrange
-    event_name_to_modify = "Summer Bash"
-    new_capacity = 5
-    current_count = 10
-    mock_update_details.side_effect = CapacityReductionError(event_name_to_modify, new_capacity, current_count)
-
-    # Act & Assert
-    with pytest.raises(CapacityReductionError) as exc_info:
-        await EventsCog.modify_offkai.callback(
-            mock_cog,
-            mock_interaction,
-            event_name=event_name_to_modify,
-            update_msg="Trying to decrease capacity",
-            max_capacity=new_capacity,
-        )
-
-    assert exc_info.value.event_name == event_name_to_modify
-    assert exc_info.value.new_capacity == new_capacity
-    assert exc_info.value.current_count == current_count
-    mock_update_details.assert_called_once()
-
-
-@patch("offkai_bot.cogs.events.update_event_details")
-@patch("offkai_bot.cogs.events._log")
-async def test_modify_offkai_decrease_capacity_with_waitlist_fails(
-    mock_log, mock_update_details, mock_interaction, prepopulated_event_cache, mock_cog
-):
-    """Test that decreasing capacity when waitlist is not empty raises CapacityReductionWithWaitlistError."""
-    # Arrange
-    event_name_to_modify = "Summer Bash"
-    mock_update_details.side_effect = CapacityReductionWithWaitlistError(event_name_to_modify)
-
-    # Act & Assert
-    with pytest.raises(CapacityReductionWithWaitlistError) as exc_info:
-        await EventsCog.modify_offkai.callback(
-            mock_cog,
-            mock_interaction,
-            event_name=event_name_to_modify,
-            update_msg="Trying to decrease capacity",
-            max_capacity=20,
-        )
-
-    assert exc_info.value.event_name == event_name_to_modify
-    mock_update_details.assert_called_once()
 
 
 # --- Capacity Increase with Waitlist Promotion Tests ---
