@@ -181,6 +181,48 @@ Running via Docker Compose automatically launches both the Discord bot and the N
    docker compose logs -f
    ```
 
+### Optional OpenAI event assistant
+
+The assistant is off by default. To enable it in Compose, set `OFFKAI_ASSISTANT=true`
+and `OFFKAI_ASSISTANT_API_KEY` in the root `.env`, then run
+`docker compose up -d --build chibachanners-frontend`. Use a dedicated OpenAI project key.
+The optional `OFFKAI_ASSISTANT_MODEL` defaults to `gpt-6-luna`. Choose a model that supports
+[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API.
+When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and optionally
+`OPENAI_MODEL` in `frontend/.env.local`. Keep keys server-side and out of source control.
+
+Anyone with the shared `ADMIN_KEY` can use the project's API credits when enabled.
+The project key needs access to both `/v1/decisions` and `/v1/responses`.
+Before generating a reply, the server asks [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions)
+to check whether the message relates to event administration. This uses GPT-6 Luna
+even when the chat model is overridden. The check uses billable input tokens for
+the new message, up to 256 characters each from the previous question and answer,
+and a short classification prompt. It receives no dashboard snapshot.
+
+Off-topic requests stay in the editor for revision and skip chat generation.
+If the check fails, the server stops there too. All attempts that reach the check
+count toward the shared limit of 10 messages per minute per server process.
+Restarts reset this limit. Both calls share a 45-second timeout.
+GPT-6 Luna uses medium reasoning effort for chat. The app sets no output token
+or reply length limit. The model's own limits still apply.
+
+Select an event in `/admin` and open **Assistant** while the scanner is off.
+Try “Give me a dramatic event briefing” or “Who still needs to check in?”
+Press Enter to send or Shift+Enter to add a line. **Stop** returns the last
+question to the editor. Close and reopen the panel to continue the conversation.
+**Review** filters the current roster locally. Staff use the existing controls
+to make changes. The model cannot modify registrations, mark payments or send messages.
+
+For accepted requests, OpenAI receives up to seven recent chat messages, including any names you type,
+plus dashboard counts, capacity, signup status, payment availability and event times.
+If a follow-up would exceed the 64 KiB request limit, the panel omits the oldest
+question and answer pairs from that request while keeping them visible in the chat.
+The app keeps the roster and payment proofs out of the automatic context.
+Chat lives in the open page and resets when switching events, starting the scanner
+or reloading. Requests use `store: false`. OpenAI's
+[data retention policies](https://developers.openai.com/api/docs/guides/your-data) still apply.
+Mock mode uses synthetic event data but **still calls OpenAI** if enabled.
+
 ### Admin registration removal
 
 The admin panel can remove a confirmed attendee or waitlisted user from the selected event.

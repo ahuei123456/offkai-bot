@@ -1,5 +1,7 @@
 'use client'
 import { useCallback } from 'react'
+import { AdminAssistant } from '../components/admin/AdminAssistant'
+import { matchesView, views } from '../lib/assistant'
 import { useAdminData } from '../hooks/useAdminData'
 import { useScanner } from '../hooks/useScanner'
 import { AdminLogin } from '../components/admin/AdminLogin'
@@ -11,6 +13,7 @@ import { ScanPopup } from '../components/admin/ScanPopup'
 
 export default function AdminPage() {
   const data = useAdminData()
+  const { review, changeReview } = data
   const scanner = useScanner({
     adminKey: data.key,
     selectedEvent: data.selectedEvent,
@@ -36,6 +39,9 @@ export default function AdminPage() {
     )
   }
 
+  const matches = review && data.attendees.filter(a => data.isSticky(a) || matchesView(a, data.checkins, review))
+  const attending = matches ? matches.filter(a => a.status === 'attending') : data.filtered
+  const waiting = matches ? matches.filter(a => a.status === 'waitlist') : data.waitlist
   return (
     <main className="brand-bg min-h-dvh w-full max-w-6xl mx-auto text-[#23110D] pb-12">
       <StatHeader
@@ -49,14 +55,20 @@ export default function AdminPage() {
         waitlistCount={data.waitlistCount}
         scanning={scanner.scanning}
         onToggleScan={scanner.scanning ? scanner.stopScanner : scanner.startScanner}
+        assistant={data.assistantEnabled && data.eventName && data.eventName === data.selectedEvent && !scanner.scanning &&
+          <AdminAssistant key={data.eventName} adminKey={data.key} eventName={data.eventName}
+            attendees={data.attendees} checkins={data.checkins} onReview={changeReview} />}
       />
 
-      <FilterBar
+      {review ? <div className="flex items-center justify-between gap-3 p-4 text-sm font-black">
+        <span className="break-words">{views[review.view]} {review.search} · {matches?.length} registrations</span>
+        <button className="brand-action-alt shrink-0 rounded-xl px-3 py-2" onClick={() => changeReview(null)}>Back to roster</button>
+      </div> : <FilterBar
         filter={data.filter}
         onChangeFilter={data.changeFilter}
         search={data.search}
         onSearch={data.setSearch}
-      />
+      />}
 
       <div className="p-4 space-y-4 lg:p-6">
         {data.actionWarnings.map((warning, index) => <p key={index} role="status" className="brand-card rounded-xl p-3 text-sm">{warning}</p>)}
@@ -66,7 +78,7 @@ export default function AdminPage() {
         </div>
 
         <div className="space-y-2">
-          {data.filtered.map(a => (
+          {attending.map(a => (
             <AttendeeRow
               key={`${data.eventName}:${a.user_id}:${a.registration_timestamp ?? 'none'}`}
               attendee={a}
@@ -78,12 +90,12 @@ export default function AdminPage() {
               onCheckout={data.manualCheckout}
             />
           ))}
-          {data.filtered.length === 0 && (
+          {attending.length === 0 && !(review && waiting.length) && (
             <p className="text-center text-sm font-black text-[#8B2D1F] py-8">No attendees found</p>
           )}
         </div>
 
-        {data.filter === 'all' && !data.search && <WaitlistList waitlist={data.waitlist} adminKey={data.key} eventName={data.eventName} onPayment={data.updatePayment} onRemove={data.removeRegistration} onPromote={data.promoteRegistration} />}
+        {(review || (data.filter === 'all' && !data.search)) && <WaitlistList waitlist={waiting} adminKey={data.key} eventName={data.eventName} onPayment={data.updatePayment} onRemove={data.removeRegistration} onPromote={data.promoteRegistration} />}
       </div>
 
       {scanner.scanResult && (

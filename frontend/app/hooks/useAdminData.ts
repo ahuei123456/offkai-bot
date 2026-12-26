@@ -1,9 +1,11 @@
 'use client'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Attendee, AdminFilter, CheckinRecord } from '../lib/types'
+import type { RosterView } from '../lib/assistant'
 import { matchesCheckin } from '../lib/checkin'
 
 const groupSize = (a: Attendee) => 1 + (a.extra_people ?? 0)
+const rosterView = (review: RosterView | null = null) => ({ token: {}, review, sticky: new Map<string, string>() })
 
 export type NamesSaveOutcome = 'saved' | 'conflict' | 'invalid' | 'unconfirmed' | 'error' | 'stale'
 export type NamesChanges = { display_name?: string; extras_names?: { index: number; value: string }[] }
@@ -26,10 +28,10 @@ export function useAdminData() {
   const [checkins, setCheckins] = useState<Record<string, CheckinRecord>>({})
   const [filter, setFilter] = useState<AdminFilter>('all')
   const [search, setSearch] = useState('')
-  // Rows the admin just checked in/out — kept visible regardless of the active
-  // filter so a mistaken action can be undone in place (e.g. on the Pending tab).
-  const [stickyIds, setStickyIds] = useState<Set<string>>(new Set())
+  // Keep touched registrations visible for undo until the view changes.
+  const [{ token, review, sticky }, setRosterView] = useState(rosterView())
   const [actionWarnings, setActionWarnings] = useState<string[]>([])
+  const [assistantEnabled, setAssistantEnabled] = useState(false)
 
   useEffect(() => { attendeesRef.current = attendees }, [attendees])
 
@@ -62,7 +64,8 @@ export function useAdminData() {
   const initialLoad = useCallback(async (adminKey: string) => {
     const evRes = await fetch(`/api/events?key=${encodeURIComponent(adminKey)}`)
     if (!evRes.ok) return false
-    const { events: evs, default_event_name } = await evRes.json()
+    const { events: evs, default_event_name, assistant_enabled } = await evRes.json()
+    setAssistantEnabled(assistant_enabled === true)
     const startEvent: string = default_event_name || (evs[0]?.event_name ?? '')
     setEvents(evs)
     selectedEventRef.current = startEvent
@@ -108,14 +111,23 @@ export function useAdminData() {
     selectedEventRef.current = next
     eventGeneration.current += 1
     setSelectedEvent(next)
-    setStickyIds(new Set())
+    setRosterView(rosterView())
     setActionWarnings([])
   }, [])
 
   const changeFilter = useCallback((next: AdminFilter) => {
     setFilter(next)
-    setStickyIds(new Set())
+    setRosterView(rosterView())
   }, [])
+
+  const changeReview = useCallback((next: RosterView | null) => setRosterView(rosterView(next)), [])
+  const keepVisible = useCallback((userId: string, timestamp: string) => {
+    // Each navigation starts a new view, even when both views have no review filter.
+    setRosterView(prev => prev.token === token
+      ? { ...prev, sticky: new Map(prev.sticky).set(userId, timestamp) }
+      : prev)
+  }, [token])
+  const isSticky = (a: Attendee) => !!a.registration_timestamp && sticky.get(a.user_id) === a.registration_timestamp
 
   // Manual check-in (admin button) — no QR needed, admin is already authed.
   const manualCheckin = useCallback(async (userId: string, timestamp: string) => {
@@ -132,12 +144,12 @@ export function useAdminData() {
     if (!attendeesRef.current.some(a => a.user_id === userId && a.registration_timestamp === timestamp)) return
     if (res.ok && matchesCheckin(data.record, eventName, userId, timestamp)) {
       setCheckins(prev => ({ ...prev, [userId]: data.record }))
-      setStickyIds(prev => new Set(prev).add(userId))
+      keepVisible(userId, timestamp)
     } else if (res.status === 409) {
       await loadAttendees(key, eventName)
       await loadCheckins(key, eventName)
     }
-  }, [key, selectedEvent, eventName, loadAttendees, loadCheckins])
+  }, [key, selectedEvent, eventName, loadAttendees, loadCheckins, keepVisible])
 
   // Manual check-out (admin button) — removes the check-in for this event.
   // Uses POST with action=checkout because some proxies reject the DELETE method.
@@ -159,12 +171,12 @@ export function useAdminData() {
         delete next[userId]
         return next
       })
-      setStickyIds(prev => new Set(prev).add(userId))
+      keepVisible(userId, timestamp)
     } else if (res.status === 409) {
       await loadAttendees(key, eventName)
       await loadCheckins(key, eventName)
     }
-  }, [key, selectedEvent, eventName, loadAttendees, loadCheckins])
+  }, [key, selectedEvent, eventName, loadAttendees, loadCheckins, keepVisible])
 
   const updatePayment = useCallback(async (userId: string, paid: boolean, timestamp: string) => {
     // An event switch can leave the previous rows visible while the new list loads.
@@ -181,10 +193,11 @@ export function useAdminData() {
     }
     await loadAttendees(key, selectedEvent)
     if (generation === eventGeneration.current && selectedEventRef.current === eventName) {
+      if (review) keepVisible(userId, timestamp)
       setActionWarnings(result.warning ? [result.warning] : [])
     }
     return true
-  }, [key, selectedEvent, eventName, loadAttendees])
+  }, [key, selectedEvent, eventName, loadAttendees, review, keepVisible])
 
   // Send one bounded name-edit request, then refresh the list. A lost or failed
   // refresh must never turn a saved result into a reported failure.
@@ -231,6 +244,7 @@ export function useAdminData() {
       a.user_id === userId && a.registration_timestamp === timestamp)
     if (!stillCurrent() || !identityStillCurrent) return 'stale'
     if (response?.ok && result.saved === true) {
+      if (review) keepVisible(userId, timestamp)
       setActionWarnings(Array.isArray(result.warnings)
         ? result.warnings.filter(warning => typeof warning === 'string')
         : [])
@@ -242,7 +256,7 @@ export function useAdminData() {
     if (response?.status === 500 && result.error === 'write_failed') return 'error'
     // Unknown or ambiguous outcome: the list was refreshed without claiming a result.
     return response ? 'error' : 'unconfirmed'
-  }, [key, selectedEvent, eventName, loadAttendees])
+  }, [key, selectedEvent, eventName, loadAttendees, review, keepVisible])
 
   const removeRegistration = useCallback(async (userId: string, timestamp: string) => {
     if (!eventName || eventName !== selectedEvent || selectedEventRef.current !== eventName) return false
@@ -312,7 +326,7 @@ export function useAdminData() {
 
   const filtered = attending
     .filter(a => {
-      if (stickyIds.has(a.user_id)) return true
+      if (isSticky(a)) return true
       if (filter === 'checked') return !!currentCheckins[a.user_id]
       if (filter === 'pending') return !currentCheckins[a.user_id]
       return true
@@ -326,11 +340,11 @@ export function useAdminData() {
     })
 
   return {
-    key, authed, keyInput, setKeyInput, loginError, handleLogin,
+    key, authed, assistantEnabled, keyInput, setKeyInput, loginError, handleLogin,
     eventName, events, selectedEvent, changeEvent,
     updatePayment, attendees, checkins: currentCheckins, applyScanCheckin, manualCheckin, manualCheckout,
     saveAttendeeNames, removeRegistration, promoteRegistration, actionWarnings,
-    filter, changeFilter, search, setSearch,
+    filter, changeFilter, search, setSearch, review, changeReview, isSticky,
     filtered, waitlist, pendingCount, checkedInCount, attendingCount,
     waitlistCount: waitlist.length,
   }
