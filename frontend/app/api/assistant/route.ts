@@ -4,6 +4,9 @@ import { MOCK_EVENTS } from '../mock'
 import { parseEventParam } from '../validation'
 import { assistantEnabled } from './config'
 
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
 const MAX_BODY_BYTES = 64 * 1024
 const DEFAULT_MODEL = 'gpt-5-mini'
 
@@ -96,14 +99,14 @@ export async function POST(request: Request) {
 
   const snapshot = {
     ...totals, capacity: event.max_capacity ?? null, signupsOpen: event.open,
-    starts: event.event_datetime, deadline: event.event_deadline,
+    now: new Date().toISOString(), starts: event.event_datetime, deadline: event.event_deadline,
     paymentsEnabled: 'signup_form' in event && !!Object.keys(event.signup_form?.payment_methods ?? {}).length,
   }
-  const model = process.env.OPENAI_MODEL || DEFAULT_MODEL
+  const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL
   try {
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(45000)]),
       body: JSON.stringify({
         model, store: false, max_output_tokens: 2000,
@@ -113,7 +116,10 @@ export async function POST(request: Request) {
         input: messages, text: { format },
       }),
     })
-    if (!response.ok) return error(502, 'OpenAI is unavailable. Check your project settings or try again later.')
+    if (!response.ok) {
+      console.error('OpenAI assistant request failed', { status: response.status })
+      return error(502, 'OpenAI is unavailable. Check your project settings or try again later.')
+    }
     const result = await response.json()
     if (result.status === 'incomplete' && result.incomplete_details?.reason === 'max_output_tokens') {
       return error(502, 'The assistant reached its output token limit. Ask for a shorter answer or split your question.')
@@ -128,7 +134,11 @@ export async function POST(request: Request) {
       return error(502, 'Invalid assistant reply. Try rephrasing.')
     }
     return Response.json({ answer, filter: view === 'none' ? null : { view, search: search.trim() } })
-  } catch {
+  } catch (failure) {
+    // Exception messages and upstream payloads can contain chat text or credentials.
+    const name = failure instanceof Error ? failure.name : ''
+    const category = ['AbortError', 'TimeoutError', 'TypeError', 'SyntaxError'].includes(name) ? name : 'Error'
+    console.error('OpenAI assistant request failed', { error: category })
     return error(502, 'Could not get a reply. Try again later.')
   }
 }

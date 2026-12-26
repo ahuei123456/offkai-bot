@@ -73,7 +73,7 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
       { event_name: 'old', archived: true }, { event_name: 'poll', interest_check: true },
     ]))
     Object.assign(process.env, { BOT_DATA_DIR: data, ADMIN_KEY: 'staff-key', MOCK_MODE: 'false',
-      OPENAI_API_KEY: 'project-key', OPENAI_MODEL: 'configured-model', OFFKAI_ASSISTANT: 'false' })
+      OPENAI_API_KEY: 'project-key', OPENAI_MODEL: '  configured-model  ', OFFKAI_ASSISTANT: 'false' })
     const { POST } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
     const request = (patch = {}, key = 'staff-key') => POST(new Request('http://localhost/api/assistant', {
       method: 'POST', headers: { Authorization: 'Bearer ' + key },
@@ -92,6 +92,9 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     }
     assert.equal((await request()).status, 503)
     process.env.OFFKAI_ASSISTANT = 'true'
+    process.env.OPENAI_API_KEY = '   '
+    assert.equal((await request()).status, 503)
+    process.env.OPENAI_API_KEY = '  project-key  '
     assert.equal((await request({}, 'wrong')).status, 401)
     for (const event_name of ['old', 'poll', 'unknown']) assert.equal((await request({ event_name })).status, 404)
     assert.equal((await request({ totals: { ...totals, paidGroups: 'guess' } })).status, 400)
@@ -105,9 +108,11 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
       assert.equal((await request({ messages })).status, 400)
     }
     assert.equal(posts.length, 0)
+    const beforeRequest = Date.now()
     assert.deepEqual(await (await request()).json(), {
       answer: 'Review the list.', filter: { view: 'waitlist', search: '' },
     })
+    const afterRequest = Date.now()
     const post = posts[0]
     assert.equal(new Headers(post.headers).get('authorization'), 'Bearer project-key')
     assert.doesNotMatch(String(post.body), /Private|private.png|191524132624531458|staff-key|project-key/)
@@ -115,7 +120,10 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     assert.equal(payload.store, false)
     assert.equal(payload.model, 'configured-model')
     assert.equal(payload.reasoning, undefined)
-    assert.match(payload.instructions, /"capacity":24/)
+    const snapshot = JSON.parse(payload.instructions.split('\nDashboard snapshot ')[1])
+    assert.equal(snapshot.capacity, 24)
+    assert.equal(new Date(snapshot.now).toISOString(), snapshot.now)
+    assert.ok(Date.parse(snapshot.now) >= beforeRequest && Date.parse(snapshot.now) <= afterRequest)
     view = 'none'
     assert.equal((await (await request({ messages: conversation })).json()).filter, null)
     assert.deepEqual(JSON.parse(String(posts[1].body)).input, conversation)
@@ -164,7 +172,6 @@ test('default model uses low reasoning effort and reports an exhausted output bu
   try {
     Object.assign(process.env, { ADMIN_KEY: 'staff-key', MOCK_MODE: 'true',
       OPENAI_API_KEY: 'project-key', OFFKAI_ASSISTANT: 'true' })
-    delete process.env.OPENAI_MODEL
     const { POST } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
     const { MOCK_EVENTS } = await import(pathToFileURL(path.join(output, 'api/mock.js')).href)
     const posts: RequestInit[] = []
@@ -173,19 +180,63 @@ test('default model uses low reasoning effort and reports an exhausted output bu
       return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
         output: [{ type: 'reasoning' }] })
     }
-    const response = await POST(new Request('http://localhost/api/assistant', {
+    const request = () => POST(new Request('http://localhost/api/assistant', {
       method: 'POST', headers: { Authorization: 'Bearer staff-key' },
       body: JSON.stringify({ event_name: MOCK_EVENTS[0].event_name, totals, messages: [{ role: 'user', content: 'Hello' }] }),
     }))
-    assert.equal(response.status, 502)
-    assert.match((await response.json()).error, /output token limit/i)
-    assert.equal(posts.length, 1)
-    const payload = JSON.parse(String(posts[0].body))
-    assert.equal(payload.model, 'gpt-5-mini')
-    assert.deepEqual(payload.reasoning, { effort: 'low' })
+    for (const model of [undefined, '   ', '  gpt-5-mini  ']) {
+      if (model === undefined) delete process.env.OPENAI_MODEL
+      else process.env.OPENAI_MODEL = model
+      const before = posts.length
+      const response = await request()
+      assert.equal(response.status, 502)
+      assert.match((await response.json()).error, /output token limit/i)
+      assert.equal(posts.length, before + 1)
+      const payload = JSON.parse(String(posts[before].body))
+      assert.equal(payload.model, 'gpt-5-mini')
+      assert.deepEqual(payload.reasoning, { effort: 'low' })
+    }
   } finally {
     globalThis.fetch = original
     process.env = env
     fs.rmSync(output, { recursive: true, force: true })
   }
+})
+
+test('assistant logs only the upstream status or a safe error category', async t => {
+  const output = compileRoutes({ prefix: '.assistant-logs-' })
+  const env = { ...process.env }
+  t.after(() => {
+    process.env = env
+    fs.rmSync(output, { recursive: true, force: true })
+  })
+  Object.assign(process.env, { ADMIN_KEY: 'staff-key', MOCK_MODE: 'true',
+    OPENAI_API_KEY: 'project-key', OFFKAI_ASSISTANT: 'true' })
+  const { POST, runtime, dynamic } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
+  assert.equal(runtime, 'nodejs')
+  assert.equal(dynamic, 'force-dynamic')
+  const { MOCK_EVENTS } = await import(pathToFileURL(path.join(output, 'api/mock.js')).href)
+  const request = () => POST(new Request('http://localhost/api/assistant', {
+    method: 'POST', headers: { Authorization: 'Bearer staff-key' },
+    body: JSON.stringify({ event_name: MOCK_EVENTS[0].event_name, totals,
+      messages: [{ role: 'user', content: 'Private prompt' }] }),
+  }))
+  const logs: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => logs.push(args))
+  const sensitive = 'Private prompt, staff-key, project-key'
+  let failure: Error | undefined
+  t.mock.method(globalThis, 'fetch', async () => {
+    if (failure) throw failure
+    return new Response(sensitive, { status: 401, statusText: sensitive })
+  })
+  assert.equal((await request()).status, 502)
+  failure = new TypeError(sensitive)
+  assert.equal((await request()).status, 502)
+  failure = Object.assign(new Error(sensitive), { name: sensitive, code: sensitive })
+  assert.equal((await request()).status, 502)
+  assert.deepEqual(logs, [
+    ['OpenAI assistant request failed', { status: 401 }],
+    ['OpenAI assistant request failed', { error: 'TypeError' }],
+    ['OpenAI assistant request failed', { error: 'Error' }],
+  ])
 })

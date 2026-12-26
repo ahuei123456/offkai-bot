@@ -5,7 +5,7 @@ import type { RosterView } from '../lib/assistant'
 import { matchesCheckin } from '../lib/checkin'
 
 const groupSize = (a: Attendee) => 1 + (a.extra_people ?? 0)
-const rosterView = (review: RosterView | null = null) => ({ review, sticky: new Map<string, string>() })
+const rosterView = (review: RosterView | null = null) => ({ token: {}, review, sticky: new Map<string, string>() })
 
 export type NamesSaveOutcome = 'saved' | 'conflict' | 'invalid' | 'unconfirmed' | 'error' | 'stale'
 export type NamesChanges = { display_name?: string; extras_names?: { index: number; value: string }[] }
@@ -29,7 +29,7 @@ export function useAdminData() {
   const [filter, setFilter] = useState<AdminFilter>('all')
   const [search, setSearch] = useState('')
   // Keep touched registrations visible for undo until the view changes.
-  const [{ review, sticky }, setRosterView] = useState(rosterView())
+  const [{ token, review, sticky }, setRosterView] = useState(rosterView())
   const [actionWarnings, setActionWarnings] = useState<string[]>([])
   const [assistantEnabled, setAssistantEnabled] = useState(false)
 
@@ -122,11 +122,11 @@ export function useAdminData() {
 
   const changeReview = useCallback((next: RosterView | null) => setRosterView(rosterView(next)), [])
   const keepVisible = useCallback((userId: string, timestamp: string) => {
-    // A response arriving after a different review opened belongs to the old view.
-    setRosterView(prev => prev.review === review
-      ? { review, sticky: new Map(prev.sticky).set(userId, timestamp) }
+    // Each navigation starts a new view, even when both views have no review filter.
+    setRosterView(prev => prev.token === token
+      ? { ...prev, sticky: new Map(prev.sticky).set(userId, timestamp) }
       : prev)
-  }, [review])
+  }, [token])
   const isSticky = (a: Attendee) => !!a.registration_timestamp && sticky.get(a.user_id) === a.registration_timestamp
 
   // Manual check-in (admin button) — no QR needed, admin is already authed.

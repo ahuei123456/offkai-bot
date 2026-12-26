@@ -106,6 +106,38 @@ test('reviews keep check-ins, payments and guest edits visible only for the touc
   }
 })
 
+test('late manual actions update attendance without pinning rows in a new standard roster view', async () => {
+  const harness = await hookHarness('useAdminData')
+  const previousFetch = globalThis.fetch
+  try {
+    const render = () => {
+      harness.react.begin()
+      const data = harness.hook.useAdminData()
+      harness.react.runEffect(0)
+      return data
+    }
+    harness.react.begin({ 0: 'key', 4: 'Event A', 6: 'Event A', 7: [attendee] }, 'Event A')
+    globalThis.fetch = async () => Response.json({ record })
+
+    const checkin = render().manualCheckin(uid, stampA)
+    render().changeFilter('pending')
+    await checkin
+    assert.equal(render().checkedInCount, 1)
+    assert.deepEqual(render().filtered, [])
+
+    render().changeFilter('checked')
+    const checkout = render().manualCheckout(uid, stampA)
+    render().changeReview({ view: 'checked', search: '' })
+    render().changeReview(null)
+    await checkout
+    assert.equal(render().checkedInCount, 0)
+    assert.deepEqual(render().filtered, [])
+  } finally {
+    globalThis.fetch = previousFetch
+    fs.rmSync(harness.dir, { recursive: true, force: true })
+  }
+})
+
 test('manual actions bind displayed rows and discard delayed event/registration mutations', async () => {
   const harness = await hookHarness('useAdminData')
   const previousFetch = globalThis.fetch
