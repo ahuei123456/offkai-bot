@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { readEvents, getDefaultEvent, orderEventsForDropdown, type Event } from '../db'
 import { MOCK_EVENTS, type MockEvent } from '../mock'
+import { assistantEnabled } from '../assistant/config'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -29,6 +30,7 @@ export async function GET(request: NextRequest) {
   }))
 
   return NextResponse.json({
+    assistant_enabled: assistantEnabled(),
     events,
     default_event_name: defaultEvent?.event_name ?? null,
   })

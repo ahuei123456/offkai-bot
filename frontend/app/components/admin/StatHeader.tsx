@@ -14,6 +14,7 @@ export function StatHeader({
   waitlistCount,
   scanning,
   onToggleScan,
+  assistant,
 }: {
   eventName: string
   events: EventOption[]
@@ -25,6 +26,7 @@ export function StatHeader({
   waitlistCount: number
   scanning: boolean
   onToggleScan: () => void
+  assistant?: React.ReactNode
 }) {
   return (
     <div className="brand-sunburst text-white p-4 md:p-6 rounded-b-[1.5rem] md:rounded-b-[2rem] border-b-4 border-[#17120F] shadow-[0_6px_0_#17120F] md:shadow-[0_8px_0_#17120F]">
@@ -70,9 +72,10 @@ export function StatHeader({
         </div>
       </div>
 
-      <div className="flex items-center gap-3 mt-3 md:mt-4">
+      <div className="flex flex-wrap items-center gap-3 mt-3 md:mt-4">
         <p className="text-xs font-black text-white drop-shadow-[1px_1px_0_#17120F]">{checkedInCount} / {attendingCount} in · {waitlistCount} waitlist</p>
         <div className="flex-1" />
+        {assistant}
         <button
           onClick={onToggleScan}
           className={`min-h-[44px] px-4 py-2 rounded-xl font-black text-xs uppercase tracking-widest cursor-pointer ${scanning ? 'brand-action text-white' : 'brand-action-alt'}`}

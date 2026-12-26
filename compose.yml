@@ -30,6 +30,9 @@ services:
       - ./data:/app/offkai-bot-data
     environment:
       - MOCK_MODE=false
+      - OFFKAI_ASSISTANT=${OFFKAI_ASSISTANT:-false}
+      - OPENAI_API_KEY=${OFFKAI_ASSISTANT_API_KEY:-}
+      - OPENAI_MODEL=${OFFKAI_ASSISTANT_MODEL:-gpt-5-mini}
       - ADMIN_KEY=${ADMIN_KEY}
       - BOT_DATA_DIR=/app/offkai-bot-data
       - BOT_ADMIN_URL=http://discord-offkai-bot:8091

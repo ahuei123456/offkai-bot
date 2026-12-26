@@ -30,6 +30,7 @@ export function useAdminData() {
   // filter so a mistaken action can be undone in place (e.g. on the Pending tab).
   const [stickyIds, setStickyIds] = useState<Set<string>>(new Set())
   const [actionWarnings, setActionWarnings] = useState<string[]>([])
+  const [assistantEnabled, setAssistantEnabled] = useState(false)
 
   useEffect(() => { attendeesRef.current = attendees }, [attendees])
 
@@ -62,7 +63,8 @@ export function useAdminData() {
   const initialLoad = useCallback(async (adminKey: string) => {
     const evRes = await fetch(`/api/events?key=${encodeURIComponent(adminKey)}`)
     if (!evRes.ok) return false
-    const { events: evs, default_event_name } = await evRes.json()
+    const { events: evs, default_event_name, assistant_enabled } = await evRes.json()
+    setAssistantEnabled(assistant_enabled === true)
     const startEvent: string = default_event_name || (evs[0]?.event_name ?? '')
     setEvents(evs)
     selectedEventRef.current = startEvent
@@ -326,7 +328,7 @@ export function useAdminData() {
     })
 
   return {
-    key, authed, keyInput, setKeyInput, loginError, handleLogin,
+    key, authed, assistantEnabled, keyInput, setKeyInput, loginError, handleLogin,
     eventName, events, selectedEvent, changeEvent,
     updatePayment, attendees, checkins: currentCheckins, applyScanCheckin, manualCheckin, manualCheckout,
     saveAttendeeNames, removeRegistration, promoteRegistration, actionWarnings,

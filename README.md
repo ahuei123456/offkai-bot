@@ -181,6 +181,35 @@ Running via Docker Compose automatically launches both the Discord bot and the N
    docker compose logs -f
    ```
 
+### Optional OpenAI event assistant
+
+The assistant is off by default. To enable it in Compose, set `OFFKAI_ASSISTANT=true`
+and `OFFKAI_ASSISTANT_API_KEY` in the root `.env`, then run
+`docker compose up -d --build chibachanners-frontend`. Use a dedicated OpenAI project key.
+The optional `OFFKAI_ASSISTANT_MODEL` defaults to `gpt-5-mini`. Choose a model that supports
+[Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API.
+When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and optionally
+`OPENAI_MODEL` in `frontend/.env.local`. Keep keys server-side and out of source control.
+
+Anyone with the shared `ADMIN_KEY` can use the project's API credits when enabled.
+Each message makes one request with up to 2,000 output tokens. The frontend limits
+requests to 10 per minute across all staff per server process. Restarts reset this limit.
+
+Select an event in `/admin` and open **Assistant** while the scanner is off.
+Try “Give me a dramatic event briefing” or “Who still needs to check in?”
+Press Enter to send or Shift+Enter to add a line. **Stop** returns the last
+question to the editor. Close and reopen the panel to continue the conversation.
+**Review** filters the current roster locally. Staff use the existing controls
+to make changes. The model cannot modify registrations, mark payments or send messages.
+
+OpenAI receives the latest seven chat messages, including any names you type,
+plus dashboard counts, capacity, signup status, payment availability and event times.
+The app keeps the roster and payment proofs out of the automatic context.
+Chat lives in the open page and resets when switching events, starting the scanner
+or reloading. Requests use `store: false`. OpenAI's
+[data retention policies](https://developers.openai.com/api/docs/guides/your-data) still apply.
+Mock mode uses synthetic event data but **still calls OpenAI** if enabled.
+
 ### Admin registration removal
 
 The admin panel can remove a confirmed attendee or waitlisted user from the selected event.
