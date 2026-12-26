@@ -121,7 +121,7 @@ export function AdminAssistant({ adminKey, eventName, attendees, checkins, onRev
           </button>}
         </div>
         <form className="border-t-2 border-[#17120F]/15 p-4" onSubmit={e => { e.preventDefault(); ask(draft) }}>
-          <p className="mb-2 text-xs">OpenAI receives up to 7 recent messages and event stats. Keep private details out of chat.</p>
+          <p className="mb-2 text-xs">OpenAI checks each message for event relevance. Replies use up to 7 messages and event stats. Keep private details out of chat.</p>
           <div className="flex items-end gap-2">
             <textarea ref={composer} aria-label="Message assistant" placeholder="Ask about this event…" maxLength={1500}
               rows={2} className="min-w-0 flex-1 resize-none rounded-xl border-2 border-[#17120F] bg-white px-3 py-2"

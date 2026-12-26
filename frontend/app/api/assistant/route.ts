@@ -3,6 +3,7 @@ import { isSelectableForCheckin, readEvents } from '../db'
 import { MOCK_EVENTS } from '../mock'
 import { parseEventParam } from '../validation'
 import { assistantEnabled } from './config'
+import { checkRelevance } from './relevance'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -96,17 +97,23 @@ export async function POST(request: Request) {
   if (!event) return error(404, 'This event is unavailable. Refresh the dashboard.')
   if (!allowRequest()) return error(429, 'The assistant is busy. Try again in a minute.')
 
-  const snapshot = {
-    ...totals, capacity: event.max_capacity ?? null, signupsOpen: event.open,
-    now: new Date().toISOString(), starts: event.event_datetime, deadline: event.event_deadline,
-    paymentsEnabled: 'signup_form' in event && !!Object.keys(event.signup_form?.payment_methods ?? {}).length,
-  }
-  const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL
   try {
+    const headers = { Authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}`, 'Content-Type': 'application/json' }
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(45000)])
+    const relevance = await checkRelevance(messages, headers, signal)
+    if (relevance === 'unrelated') {
+      return error(422, 'Please ask about this event, the roster, or the admin panel. You can also draft an event message.')
+    }
+    if (relevance !== 'event') return error(502, 'Could not check message relevance. Please try again later.')
+
+    const snapshot = {
+      ...totals, capacity: event.max_capacity ?? null, signupsOpen: event.open,
+      now: new Date().toISOString(), starts: event.event_datetime, deadline: event.event_deadline,
+      paymentsEnabled: 'signup_form' in event && !!Object.keys(event.signup_form?.payment_methods ?? {}).length,
+    }
+    const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL
     const response = await fetch('https://api.openai.com/v1/responses', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(45000)]),
+      method: 'POST', headers, signal,
       body: JSON.stringify({
         model, store: false,
         // Other configured models may not accept reasoning parameters.

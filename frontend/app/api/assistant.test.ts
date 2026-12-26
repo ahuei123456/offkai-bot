@@ -19,6 +19,9 @@ const waiting: Attendee = { ...attendee, user_id: '2', status: 'waitlist' }
 const checkins = { [attendee.user_id]: { user_id: attendee.user_id, event_name: 'A', name: 'PrivateName',
   checked_in_at: '2026-01-02', registration_timestamp: '2026-01-01' } }
 const totals = dashboardTotals([attendee, waiting], checkins)
+const decisionsUrl = 'https://api.openai.com/v1/decisions'
+const chatUrl = 'https://api.openai.com/v1/responses'
+const decision = (choice: string) => Response.json({ answers: [{ type: 'choice', name: 'relevance', choice }] })
 
 test('chat totals separate people from registrations and keep roster lookup local', () => {
   assert.deepEqual(totals, {
@@ -77,6 +80,74 @@ test('long replies stay in the panel while oversized follow-ups omit the oldest 
   assert.deepEqual(JSON.parse(assistantRequestBody('Event', totals, messages.slice(0, 3))).messages, [chat[2]])
 })
 
+test('every turn needs an explicit event decision before chat generation', async t => {
+  const output = compileRoutes({ prefix: '.assistant-relevance-' })
+  const env = { ...process.env }
+  t.after(() => {
+    process.env = env
+    fs.rmSync(output, { recursive: true, force: true })
+  })
+  Object.assign(process.env, { ADMIN_KEY: 'staff-key', MOCK_MODE: 'true',
+    OPENAI_API_KEY: ' project-key ', OPENAI_MODEL: 'custom-chat-model', OFFKAI_ASSISTANT: 'true' })
+  const { POST } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
+  const { MOCK_EVENTS } = await import(pathToFileURL(path.join(output, 'api/mock.js')).href)
+  const history = [
+    { role: 'user', content: 'Earlier private question' },
+    { role: 'assistant', content: 'Earlier private reply' },
+    { role: 'user', content: 'Draft a reminder for guests.' },
+    { role: 'assistant', content: '長'.repeat(4000) },
+  ]
+  const ask = (content: string, previous = history) => POST(new Request('http://localhost/api/assistant', {
+    method: 'POST', headers: { Authorization: 'Bearer staff-key' },
+    body: JSON.stringify({ event_name: MOCK_EVENTS[0].event_name, totals,
+      messages: [...previous, { role: 'user', content }], relevance: 'event' }),
+  }))
+  const calls: string[] = []
+  const checks: RequestInit[] = []
+  let verdict = decision('unrelated')
+  t.mock.method(globalThis, 'fetch', async (url: string, options: RequestInit) => {
+    calls.push(url)
+    if (url === decisionsUrl) {
+      checks.push(options)
+      return verdict
+    }
+    const text = JSON.stringify({ answer: 'お知らせ', view: 'none', search: '' })
+    return Response.json({ status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text }] }] })
+  })
+  const blocked = await ask('Write a novel about space.', [])
+  assert.equal(blocked.status, 422)
+  assert.match((await blocked.json()).error, /event/)
+  assert.deepEqual(calls, [decisionsUrl])
+  assert.deepEqual(JSON.parse(String(checks[0].body)).input[0].content[0].data, { latest: 'Write a novel about space.' })
+
+  verdict = decision('event')
+  assert.equal((await ask('日本語で')).status, 200)
+  assert.deepEqual(calls, [decisionsUrl, decisionsUrl, chatUrl])
+  const payload = JSON.parse(String(checks[1].body))
+  assert.equal(new Headers(checks[1].headers).get('authorization'), 'Bearer project-key')
+  assert.equal(payload.model, 'gpt-6-luna')
+  assert.equal(payload.questions[0].type, 'choice')
+  assert.deepEqual(payload.input[0].content[0].data, {
+    previousQuestion: history[2].content, previousAnswer: '長'.repeat(256), latest: '日本語で',
+  })
+  assert.doesNotMatch(String(checks[1].body), /Earlier private|attendingPeople|staff-key|project-key/)
+
+  const logs: unknown[][] = []
+  t.mock.method(console, 'error', (...args: unknown[]) => logs.push(args))
+  for (verdict of [decision('unexpected'), Response.json({ answers: [{ type: 'refusal' }] }),
+    new Response('private error', { status: 403 }), new Response('malformed')]) {
+    assert.equal((await ask('Show attendance')).status, 502)
+  }
+  assert.equal(calls.filter(url => url === chatUrl).length, 1)
+  assert.doesNotMatch(JSON.stringify(logs), /private error|staff-key|project-key|Show attendance/)
+  for (let i = 0; i < 4; i++) {
+    verdict = decision('unrelated')
+    assert.equal((await ask('Off topic')).status, 422)
+  }
+  assert.equal((await ask('One more')).status, 429)
+  assert.equal(checks.length, 10)
+})
+
 test('assistant is opt-in, scoped, bounded and only suggests known dashboard views', async t => {
   const output = compileRoutes({ prefix: '.assistant-' })
   const env = { ...process.env }
@@ -97,10 +168,15 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
         messages: [{ role: 'user', content: 'Who is waiting?', extra: attendee }], ...patch }),
     }))
     const posts: RequestInit[] = []
+    let classifications = 0
     let view = 'waitlist'
     let answer = 'Review the list.'
     globalThis.fetch = async (url, options) => {
-      assert.equal(url, 'https://api.openai.com/v1/responses')
+      if (url === decisionsUrl) {
+        classifications++
+        return decision('event')
+      }
+      assert.equal(url, chatUrl)
       posts.push(options!)
       const text = JSON.stringify({ answer, view, search: '', command: 'delete' })
       return Response.json({ status: 'completed', output: [
@@ -125,6 +201,7 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
       assert.equal((await request({ messages })).status, 400)
     }
     assert.equal(posts.length, 0)
+    assert.equal(classifications, 0)
     const beforeRequest = Date.now()
     assert.deepEqual(await (await request()).json(), {
       answer: 'Review the list.', filter: { view: 'waitlist', search: '' },
@@ -181,6 +258,7 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     for (let i = posts.length; i < 10; i++) await request()
     assert.equal((await request()).status, 429)
     assert.equal(posts.length, 10)
+    assert.equal(classifications, 10)
   } finally {
     globalThis.fetch = original
     process.env = env
@@ -198,7 +276,8 @@ test('Luna uses medium reasoning without an app cap and reports model limits wit
     const { POST } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
     const { MOCK_EVENTS } = await import(pathToFileURL(path.join(output, 'api/mock.js')).href)
     const posts: RequestInit[] = []
-    globalThis.fetch = async (_url, options) => {
+    globalThis.fetch = async (url, options) => {
+      if (url === decisionsUrl) return decision('event')
       posts.push(options!)
       return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
         output: [{ type: 'reasoning' }] })
@@ -249,7 +328,8 @@ test('assistant logs only the upstream status or a safe error category', async t
   t.mock.method(console, 'error', (...args: unknown[]) => logs.push(args))
   const sensitive = 'Private prompt, staff-key, project-key'
   let failure: Error | undefined
-  t.mock.method(globalThis, 'fetch', async () => {
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === decisionsUrl) return decision('event')
     if (failure) throw failure
     return new Response(sensitive, { status: 401, statusText: sensitive })
   })

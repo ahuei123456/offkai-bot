@@ -192,9 +192,19 @@ When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and
 `OPENAI_MODEL` in `frontend/.env.local`. Keep keys server-side and out of source control.
 
 Anyone with the shared `ADMIN_KEY` can use the project's API credits when enabled.
-GPT-6 Luna uses medium reasoning effort. The app sets no output token or reply length
-limit. The model's own limits and a 45-second request timeout still apply. The frontend limits
-requests to 10 per minute across all staff per server process. Restarts reset this limit.
+The project key needs access to both `/v1/decisions` and `/v1/responses`.
+Before generating a reply, the server asks [OpenAI Decisions](https://developers.openai.com/api/docs/guides/decisions)
+to check whether the message relates to event administration. This uses GPT-6 Luna
+even when the chat model is overridden. The check uses billable input tokens for
+the new message, up to 256 characters each from the previous question and answer,
+and a short classification prompt. It receives no dashboard snapshot.
+
+Off-topic requests stay in the editor for revision and skip chat generation.
+If the check fails, the server stops there too. All attempts that reach the check
+count toward the shared limit of 10 messages per minute per server process.
+Restarts reset this limit. Both calls share a 45-second timeout.
+GPT-6 Luna uses medium reasoning effort for chat. The app sets no output token
+or reply length limit. The model's own limits still apply.
 
 Select an event in `/admin` and open **Assistant** while the scanner is off.
 Try “Give me a dramatic event briefing” or “Who still needs to check in?”
@@ -203,7 +213,7 @@ question to the editor. Close and reopen the panel to continue the conversation.
 **Review** filters the current roster locally. Staff use the existing controls
 to make changes. The model cannot modify registrations, mark payments or send messages.
 
-OpenAI receives up to seven recent chat messages, including any names you type,
+For accepted requests, OpenAI receives up to seven recent chat messages, including any names you type,
 plus dashboard counts, capacity, signup status, payment availability and event times.
 If a follow-up would exceed the 64 KiB request limit, the panel omits the oldest
 question and answer pairs from that request while keeping them visible in the chat.
