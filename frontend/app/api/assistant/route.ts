@@ -4,6 +4,30 @@ import { MOCK_EVENTS } from '../mock'
 import { parseEventParam } from '../validation'
 import { assistantEnabled } from './config'
 
+const MAX_BODY_BYTES = 64 * 1024
+const DEFAULT_MODEL = 'gpt-5-mini'
+
+async function readBody(request: Request) {
+  if (!request.body) return null
+  const reader = request.body.getReader()
+  const bytes = Buffer.alloc(MAX_BODY_BYTES)
+  let size = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) return JSON.parse(bytes.toString('utf8', 0, size))
+      if (size + value.byteLength > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => {})
+        return null
+      }
+      bytes.set(value, size)
+      size += value.byteLength
+    }
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 // One shared staff credential today, so bound usage across all rooms in this process.
 const requests: number[] = []
 function allowRequest() {
@@ -47,8 +71,8 @@ export async function POST(request: Request) {
   if (!key || request.headers.get('authorization') !== `Bearer ${key}`) return error(401, 'Sign in again.')
   if (!assistantEnabled()) return error(503, 'The assistant is disabled.')
   const invalid = error(400, 'Check your message and selected event.')
-  if (Number(request.headers.get('content-length')) > 65536) return invalid
-  const body = await request.json().catch(() => null)
+  if (Number(request.headers.get('content-length')) > MAX_BODY_BYTES) return invalid
+  const body = await readBody(request).catch(() => null)
   const eventName = parseEventParam(body?.event_name)
   if (!eventName || !Array.isArray(body.messages) || !body.messages.length ||
       body.messages.length > 7 || body.messages.length % 2 !== 1) return invalid
@@ -75,19 +99,25 @@ export async function POST(request: Request) {
     starts: event.event_datetime, deadline: event.event_deadline,
     paymentsEnabled: 'signup_form' in event && !!Object.keys(event.signup_form?.payment_methods ?? {}).length,
   }
+  const model = process.env.OPENAI_MODEL || DEFAULT_MODEL
   try {
     const response = await fetch('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(45000)]),
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || 'gpt-5-mini', store: false, max_output_tokens: 2000,
+        model, store: false, max_output_tokens: 2000,
+        // Other configured models may not accept reasoning parameters.
+        ...(model === DEFAULT_MODEL ? { reasoning: { effort: 'low' } } : {}),
         instructions: instructions + '\nDashboard snapshot ' + JSON.stringify(snapshot),
         input: messages, text: { format },
       }),
     })
     if (!response.ok) return error(502, 'OpenAI is unavailable. Check your project settings or try again later.')
     const result = await response.json()
+    if (result.status === 'incomplete' && result.incomplete_details?.reason === 'max_output_tokens') {
+      return error(502, 'The assistant reached its output token limit. Ask for a shorter answer or split your question.')
+    }
     const message = result.output?.find((item: { type: string }) => item.type === 'message')
     const text = message?.content?.find((part: { type: string }) => part.type === 'output_text')?.text
     if (result.status !== 'completed' || !text) return error(502, 'No complete answer. Try a shorter question.')

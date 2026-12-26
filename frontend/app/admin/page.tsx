@@ -1,7 +1,7 @@
 'use client'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import { AdminAssistant } from '../components/admin/AdminAssistant'
-import { matchesView, views, type RosterView } from '../lib/assistant'
+import { matchesView, views } from '../lib/assistant'
 import { useAdminData } from '../hooks/useAdminData'
 import { useScanner } from '../hooks/useScanner'
 import { AdminLogin } from '../components/admin/AdminLogin'
@@ -13,7 +13,7 @@ import { ScanPopup } from '../components/admin/ScanPopup'
 
 export default function AdminPage() {
   const data = useAdminData()
-  const [review, setReview] = useState<RosterView | null>(null)
+  const { review, changeReview } = data
   const scanner = useScanner({
     adminKey: data.key,
     selectedEvent: data.selectedEvent,
@@ -24,7 +24,6 @@ export default function AdminPage() {
 
   // Switching events clears both the sticky rows (data) and any open scan popup.
   const changeEvent = useCallback((next: string) => {
-    setReview(null)
     data.changeEvent(next)
     scanner.clearResult()
   }, [data, scanner])
@@ -40,7 +39,7 @@ export default function AdminPage() {
     )
   }
 
-  const matches = review && data.attendees.filter(a => matchesView(a, data.checkins, review))
+  const matches = review && data.attendees.filter(a => data.isSticky(a) || matchesView(a, data.checkins, review))
   const attending = matches ? matches.filter(a => a.status === 'attending') : data.filtered
   const waiting = matches ? matches.filter(a => a.status === 'waitlist') : data.waitlist
   return (
@@ -58,12 +57,12 @@ export default function AdminPage() {
         onToggleScan={scanner.scanning ? scanner.stopScanner : scanner.startScanner}
         assistant={data.assistantEnabled && data.eventName && data.eventName === data.selectedEvent && !scanner.scanning &&
           <AdminAssistant key={data.eventName} adminKey={data.key} eventName={data.eventName}
-            attendees={data.attendees} checkins={data.checkins} onReview={setReview} />}
+            attendees={data.attendees} checkins={data.checkins} onReview={changeReview} />}
       />
 
       {review ? <div className="flex items-center justify-between gap-3 p-4 text-sm font-black">
         <span className="break-words">{views[review.view]} {review.search} · {matches?.length} registrations</span>
-        <button className="brand-action-alt shrink-0 rounded-xl px-3 py-2" onClick={() => setReview(null)}>Back to roster</button>
+        <button className="brand-action-alt shrink-0 rounded-xl px-3 py-2" onClick={() => changeReview(null)}>Back to roster</button>
       </div> : <FilterBar
         filter={data.filter}
         onChangeFilter={data.changeFilter}

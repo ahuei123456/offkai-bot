@@ -38,7 +38,30 @@ test('chat totals separate people from registrations and keep roster lookup loca
   assert.ok(matchesView(waiting, checkins, { view: 'waitlist', search: '' }))
 })
 
-test('assistant is opt-in, scoped, bounded and only suggests known dashboard views', async () => {
+test('plain digits match a full Discord ID, while # is reserved for attendee numbers', () => {
+  const lookup = (search: string) => matchesView(attendee, checkins, { view: 'lookup', search })
+  assert.ok(lookup(attendee.user_id))
+  assert.equal(lookup(attendee.user_id.slice(0, -1)), false)
+  assert.equal(lookup('191524132624531459'), false)
+  assert.equal(lookup(`#${attendee.user_id}`), false)
+  assert.equal(matchesView(attendee, checkins, { view: 'pending', search: attendee.user_id }), false)
+})
+
+test('attendee number searches match exact primary or guest numbers, including in filtered reviews', () => {
+  const unrelated = { ...attendee, user_id: '123456789123456789', username: 'user12',
+    attendee_number: 112, extras_attendee_numbers: [120, 212] }
+  for (const search of ['#12', '12']) {
+    assert.ok(matchesView(attendee, {}, { view: 'lookup', search }))
+    assert.ok(matchesView({ ...attendee, attendee_number: 12, extras_attendee_numbers: [] }, {}, { view: 'lookup', search }))
+    assert.equal(matchesView(unrelated, {}, { view: 'lookup', search }), false)
+    assert.equal(matchesView(unrelated, {}, { view: 'pending', search }), false)
+    assert.equal(matchesView(attendee, checkins, { view: 'pending', search }), false)
+  }
+  assert.equal(matchesView(unrelated, {}, { view: 'lookup', search: '#user12' }), false)
+  assert.ok(matchesView(unrelated, {}, { view: 'lookup', search: '@USER' }))
+})
+
+test('assistant is opt-in, scoped, bounded and only suggests known dashboard views', async t => {
   const output = compileRoutes({ prefix: '.assistant-' })
   const env = { ...process.env }
   const original = globalThis.fetch
@@ -91,15 +114,75 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     const payload = JSON.parse(String(post.body))
     assert.equal(payload.store, false)
     assert.equal(payload.model, 'configured-model')
+    assert.equal(payload.reasoning, undefined)
     assert.match(payload.instructions, /"capacity":24/)
     view = 'none'
     assert.equal((await (await request({ messages: conversation })).json()).filter, null)
     assert.deepEqual(JSON.parse(String(posts[1].body)).input, conversation)
     view = 'delete'
     assert.equal((await request()).status, 502)
-    for (let i = 0; i < 7; i++) await request()
+    await t.test('counts streamed bytes even with absent or understated Content-Length', async () => {
+      const raw = JSON.stringify({ event_name: 'PrivateEvent', totals, messages: [{ role: 'user', content: '受付' }] })
+      const exact = Buffer.from(raw + ' '.repeat(65536 - Buffer.byteLength(raw)))
+      const split = exact.indexOf('受') + 1 // split a multibyte character between chunks
+      const send = (extra: boolean, length?: string) => {
+        const headers = new Headers({ Authorization: 'Bearer staff-key' })
+        if (length) headers.set('Content-Length', length)
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(exact.subarray(0, split))
+            controller.enqueue(exact.subarray(split))
+            if (extra) controller.enqueue(Buffer.from(' '))
+            controller.close()
+          },
+        })
+        const init = { method: 'POST', headers, body, duplex: 'half' }
+        return POST(new Request('http://localhost/api/assistant', init))
+      }
+      const before = posts.length
+      assert.equal((await send(true)).status, 400)
+      assert.equal((await send(true, '1')).status, 400)
+      assert.equal(posts.length, before)
+      view = 'none'
+      assert.equal((await send(false)).status, 200)
+      assert.equal(JSON.parse(String(posts[before].body)).input[0].content, '受付')
+    })
+    for (let i = posts.length; i < 10; i++) await request()
     assert.equal((await request()).status, 429)
     assert.equal(posts.length, 10)
+  } finally {
+    globalThis.fetch = original
+    process.env = env
+    fs.rmSync(output, { recursive: true, force: true })
+  }
+})
+
+test('default model uses low reasoning effort and reports an exhausted output budget without retrying', async () => {
+  const output = compileRoutes({ prefix: '.assistant-budget-' })
+  const env = { ...process.env }
+  const original = globalThis.fetch
+  try {
+    Object.assign(process.env, { ADMIN_KEY: 'staff-key', MOCK_MODE: 'true',
+      OPENAI_API_KEY: 'project-key', OFFKAI_ASSISTANT: 'true' })
+    delete process.env.OPENAI_MODEL
+    const { POST } = await import(pathToFileURL(path.join(output, 'api/assistant/route.js')).href)
+    const { MOCK_EVENTS } = await import(pathToFileURL(path.join(output, 'api/mock.js')).href)
+    const posts: RequestInit[] = []
+    globalThis.fetch = async (_url, options) => {
+      posts.push(options!)
+      return Response.json({ status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' },
+        output: [{ type: 'reasoning' }] })
+    }
+    const response = await POST(new Request('http://localhost/api/assistant', {
+      method: 'POST', headers: { Authorization: 'Bearer staff-key' },
+      body: JSON.stringify({ event_name: MOCK_EVENTS[0].event_name, totals, messages: [{ role: 'user', content: 'Hello' }] }),
+    }))
+    assert.equal(response.status, 502)
+    assert.match((await response.json()).error, /output token limit/i)
+    assert.equal(posts.length, 1)
+    const payload = JSON.parse(String(posts[0].body))
+    assert.equal(payload.model, 'gpt-5-mini')
+    assert.deepEqual(payload.reasoning, { effort: 'low' })
   } finally {
     globalThis.fetch = original
     process.env = env

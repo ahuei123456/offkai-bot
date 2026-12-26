@@ -12,7 +12,7 @@ export type RosterView = { view: keyof typeof views; search: string }
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
 
 function missingNames(a: Attendee) {
-  return a.extras_names.slice(0, a.extra_people).filter(n => n.trim()).length < a.extra_people
+  return a.extras_names.slice(0, a.extra_people).filter(n => n?.trim()).length < a.extra_people
 }
 
 // Use the dashboard's registration-bound check-ins and payment records. Only
@@ -34,9 +34,16 @@ export function dashboardTotals(attendees: Attendee[], checkins: Record<string, 
 }
 
 export function matchesView(a: Attendee, checkins: Record<string, CheckinRecord>, filter: RosterView) {
-  const q = filter.search.toLowerCase().replace(/^[@#]/, '')
-  if (q && ![a.username, a.display_name, a.user_id, ...a.extras_names, a.attendee_number,
-    ...(a.extras_attendee_numbers ?? [])].some(value => value != null && String(value).toLowerCase().includes(q))) return false
+  const search = filter.search.trim().toLowerCase()
+  const q = search.replace(/^[@#]/, '')
+  const plainDigits = /^\d+$/.test(search)
+  if (search.startsWith('#') || plainDigits) {
+    const matchesUserId = plainDigits && search === a.user_id
+    const numbers = [a.attendee_number, ...(a.extras_attendee_numbers ?? [])]
+    if (!matchesUserId && !numbers.some(n => n != null && String(n) === q)) return false
+  } else if (q && ![a.username, a.display_name, ...a.extras_names].some(name => name?.toLowerCase().includes(q))) {
+    return false
+  }
   if (filter.view === 'lookup') return !!q
   if (filter.view === 'waitlist') return a.status === 'waitlist'
   if (a.status !== 'attending') return false

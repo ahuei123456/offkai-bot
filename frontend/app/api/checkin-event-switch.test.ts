@@ -52,6 +52,60 @@ const attendee = { user_id: uid, username: 'Synthetic', display_name: null, extr
 const record = { user_id: uid, event_name: 'Event A', name: 'Synthetic', registration_timestamp: stampA,
   checked_in_at: '2026-10-03T00:00:00Z' }
 
+test('reviews keep check-ins, payments and guest edits visible only for the touched registration', async () => {
+  const harness = await hookHarness('useAdminData')
+  const previousFetch = globalThis.fetch
+  try {
+    const render = () => {
+      harness.react.begin()
+      const data = harness.hook.useAdminData()
+      harness.react.runEffect(0)
+      return data
+    }
+    let row = { ...attendee, extra_people: 1, extras_names: [''], payment: { paid: false, proof: null } }
+    harness.react.begin({ 0: 'key', 4: 'Event A', 6: 'Event A', 7: [row] }, 'Event A')
+    globalThis.fetch = async (url, options) => {
+      if (options?.method !== 'POST') return Response.json({ event_name: 'Event A', attendees: [row] })
+      if (String(url).includes('/payment')) row = { ...row, payment: { paid: true, proof: null } }
+      if (String(url).includes('/names')) row = { ...row, extras_names: ['Guest'] }
+      return Response.json({ record, saved: true })
+    }
+
+    render().changeReview({ view: 'pending', search: '' })
+    await render().manualCheckin(uid, stampA)
+    assert.equal(render().checkedInCount, 2)
+    assert.ok(render().isSticky(row))
+    await render().manualCheckout(uid, stampA)
+    assert.equal(render().checkedInCount, 0)
+
+    render().changeReview({ view: 'unpaid', search: '' })
+    assert.equal(render().isSticky(row), false)
+    await render().updatePayment(uid, true, stampA)
+    assert.equal(render().attendees[0].payment.paid, true)
+    assert.ok(render().isSticky(row))
+
+    render().changeReview({ view: 'missing', search: '' })
+    assert.equal(render().isSticky(row), false)
+    await render().saveAttendeeNames('Event A', uid, stampA, 'revision', { extras_names: [{ index: 0, value: 'Guest' }] })
+    assert.deepEqual(render().attendees[0].extras_names, ['Guest'])
+    assert.ok(render().isSticky(row))
+    assert.equal(render().isSticky({ ...row, registration_timestamp: stampB }), false)
+    render().changeReview(null)
+    assert.equal(render().isSticky(row), false)
+
+    render().changeReview({ view: 'pending', search: '' })
+    const pending = render().manualCheckin(uid, stampA)
+    render().changeReview({ view: 'waitlist', search: '' })
+    await pending
+    assert.equal(render().isSticky(row), false)
+    render().changeEvent('Event B')
+    assert.equal(render().review, null)
+  } finally {
+    globalThis.fetch = previousFetch
+    fs.rmSync(harness.dir, { recursive: true, force: true })
+  }
+})
+
 test('manual actions bind displayed rows and discard delayed event/registration mutations', async () => {
   const harness = await hookHarness('useAdminData')
   const previousFetch = globalThis.fetch
