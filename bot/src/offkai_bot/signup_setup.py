@@ -212,7 +212,7 @@ class SignupSetup(ui.View):
                 title="Signup preview",
                 description="Fields: "
                 + ", ".join(config["fields"])
-                + "\nBehavior and on-time arrival: required Yes"
+                + "\nBehavior and on-time arrival: type Yes or イェス"
                 + ("\n" + NO_SHOW_POLICY if "no_show" in self.fields else ""),
             )
         ]

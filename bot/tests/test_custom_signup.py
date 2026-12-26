@@ -181,7 +181,8 @@ async def test_custom_signup_all_outcomes_reply_in_dm(custom_event, outcome):
     assert reloaded.no_show_agreed
 
 
-async def test_field_selection_payment_entry_and_yes_validation(custom_event):
+@pytest.mark.parametrize("confirmation", ["Yes", "\u3000イェス "], ids=["english", "katakana"])
+async def test_field_selection_payment_entry_and_yes_validation(custom_event, confirmation):
     source = interaction()
     await start_signup(source, custom_event)
     modal = source.response.send_modal.call_args.args[0]
@@ -195,9 +196,11 @@ async def test_field_selection_payment_entry_and_yes_validation(custom_event):
     responses.RESPONSE_DATA_CACHE = {}
     await modal.on_submit(source)
     assert responses.get_responses(custom_event.event_name) == []
-    modal.confirmation_input._value = "Yes"
-    await complete_signup(modal, source)
+    modal.confirmation_input._value = confirmation
+    await modal.on_submit(source)
+    await submit_payment(source, agreement=confirmation)
     saved = responses.get_responses(custom_event.event_name)[0]
+    assert saved.behavior_confirmed and saved.arrival_confirmed
     assert saved.extra_people == 0 and saved.extras_names == [] and saved.no_show_agreed
 
 

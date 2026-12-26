@@ -663,6 +663,11 @@ def _build_modal_title(event_name: str) -> str:
 # Discord never reports a dismissed modal, and each modal has a unique custom_id,
 # so discord.py only drops an unsubmitted modal from its store when it times out.
 SIGNUP_MODAL_TIMEOUT_SECONDS = 60 * 60
+_NO_SHOW_ERROR = "Please agree to the no-show / no-refund policy by typing 'Yes' or 'イェス'."
+
+
+def _is_confirmation(value: object) -> bool:
+    return isinstance(value, str) and value.strip().casefold() in ("yes", "イェス")
 
 
 # Class to handle the modal for event attendance
@@ -707,9 +712,9 @@ class GatheringModal(ui.Modal):
         self.confirmation_input: ui.TextInput = ui.TextInput(
             label="I agree to behave and arrive on time",
             placeholder=(
-                "Type Yes to confirm both. After submitting, check your DMs for payment."
+                "Type Yes or イェス to confirm both. After submitting, check your DMs for payment."
                 if _payment_methods(event)
-                else "Type Yes to confirm both"
+                else "Type Yes or イェス to confirm both"
             ),
             required=True,
             custom_id="behavior_arrival_confirm",
@@ -767,8 +772,8 @@ class GatheringModal(ui.Modal):
         """Validate the combined acknowledgement, accepting case and padding variations."""
 
         confirmations = (confirmation_str,) if arrival_str is None else (confirmation_str, arrival_str)
-        if not all(isinstance(value, str) and value.strip().casefold() == "yes" for value in confirmations):
-            raise ValidationError("Please confirm behavior and arrival by typing 'Yes'.")
+        if not all(_is_confirmation(value) for value in confirmations):
+            raise ValidationError("Please confirm behavior and arrival by typing 'Yes' or 'イェス'.")
 
     def _validate_drinks(self, drink_choice_str: str, total_people: int) -> list[str]:
         """Validates the drink input based on event settings and total people.
@@ -1104,7 +1109,7 @@ class GatheringModal(ui.Modal):
                 if selection_methods and self.payment_method not in methods:
                     raise ValidationError("Please choose an enabled payment method before signing up.")
                 if self.fields and "no_show" in self.fields and not self.no_show_agreed:
-                    raise ValidationError("Please agree to the no-show / no-refund policy by typing 'Yes'.")
+                    raise ValidationError(_NO_SHOW_ERROR)
 
             # 3. Calculate total people in this registration
             total_people_in_group = 1 + num_extra_people
@@ -2035,7 +2040,7 @@ class PaymentModal(ui.Modal):
         if signup.fields and "no_show" in signup.fields:
             self.no_show_input = ui.TextInput(
                 label="I agree to the no-show / no-refund policy",
-                placeholder="Type Yes: payments for no-shows are not refunded",
+                placeholder="Type Yes or イェス to agree that no-show payments are nonrefundable.",
                 custom_id="no_show_agreement",
                 required=True,
             )
@@ -2045,13 +2050,8 @@ class PaymentModal(ui.Modal):
         if not await self.continuation.interaction_check(interaction):
             return
         signup = self.continuation.signup
-        if self.no_show_input is not None and self.no_show_input.value.strip().casefold() != "yes":
-            await modal_error_message(
-                interaction,
-                signup.event_name,
-                "Please agree to the no-show / no-refund policy by typing 'Yes'.",
-                in_dm=signup.reply_in_dm,
-            )
+        if self.no_show_input is not None and not _is_confirmation(self.no_show_input.value):
+            await modal_error_message(interaction, signup.event_name, _NO_SHOW_ERROR, in_dm=signup.reply_in_dm)
             return
         if self.payment_method_input is not None:
             selected = self.payment_method_input.values
