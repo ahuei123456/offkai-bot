@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { dashboardTotals, views, type ChatMessage, type RosterView } from '../../lib/assistant'
+import { assistantRequestBody, dashboardTotals, views, type ChatMessage, type RosterView } from '../../lib/assistant'
 import type { Attendee, CheckinRecord } from '../../lib/types'
 
 const starters = ['Give me a dramatic event briefing', 'Who hasn’t arrived?', 'Show the waitlist']
@@ -53,9 +53,7 @@ export function AdminAssistant({ adminKey, eventName, attendees, checkins, onRev
       const response = await fetch('/api/assistant', {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${adminKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event_name: eventName, totals: dashboardTotals(attendees, checkins), messages: next.slice(-7),
-        }),
+        body: assistantRequestBody(eventName, dashboardTotals(attendees, checkins), next),
       })
       const result = await response.json()
       if (controller.signal.aborted) return
@@ -123,7 +121,7 @@ export function AdminAssistant({ adminKey, eventName, attendees, checkins, onRev
           </button>}
         </div>
         <form className="border-t-2 border-[#17120F]/15 p-4" onSubmit={e => { e.preventDefault(); ask(draft) }}>
-          <p className="mb-2 text-xs">OpenAI receives the last 7 messages and event stats. Keep private details out of chat.</p>
+          <p className="mb-2 text-xs">OpenAI receives up to 7 recent messages and event stats. Keep private details out of chat.</p>
           <div className="flex items-end gap-2">
             <textarea ref={composer} aria-label="Message assistant" placeholder="Ask about this event…" maxLength={1500}
               rows={2} className="min-w-0 flex-1 resize-none rounded-xl border-2 border-[#17120F] bg-white px-3 py-2"

@@ -1,4 +1,4 @@
-import { dashboardTotals, views, type ChatMessage } from '../../lib/assistant'
+import { dashboardTotals, MAX_BODY_BYTES, views, type ChatMessage } from '../../lib/assistant'
 import { isSelectableForCheckin, readEvents } from '../db'
 import { MOCK_EVENTS } from '../mock'
 import { parseEventParam } from '../validation'
@@ -7,7 +7,6 @@ import { assistantEnabled } from './config'
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-const MAX_BODY_BYTES = 64 * 1024
 const DEFAULT_MODEL = 'gpt-6-luna'
 
 async function readBody(request: Request) {
@@ -83,7 +82,7 @@ export async function POST(request: Request) {
   for (const m of body.messages) {
     const role = messages.length % 2 ? 'assistant' : 'user'
     if (m?.role !== role || typeof m.content !== 'string' || !m.content.trim() ||
-        m.content.length > (role === 'user' ? 1500 : 3000)) return invalid
+        (role === 'user' && m.content.length > 1500)) return invalid
     messages.push({ role, content: m.content })
   }
   const totals: Record<string, number> = {}
@@ -109,9 +108,9 @@ export async function POST(request: Request) {
       headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY?.trim()}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(45000)]),
       body: JSON.stringify({
-        model, store: false, max_output_tokens: 2000,
+        model, store: false,
         // Other configured models may not accept reasoning parameters.
-        ...(model === DEFAULT_MODEL ? { reasoning: { effort: 'low' } } : {}),
+        ...(model === DEFAULT_MODEL ? { reasoning: { effort: 'medium' } } : {}),
         instructions: instructions + '\nDashboard snapshot ' + JSON.stringify(snapshot),
         input: messages, text: { format },
       }),
@@ -128,7 +127,7 @@ export async function POST(request: Request) {
     const text = message?.content?.find((part: { type: string }) => part.type === 'output_text')?.text
     if (result.status !== 'completed' || !text) return error(502, 'No complete answer. Try a shorter question.')
     const { answer, view, search } = JSON.parse(text)
-    if (typeof answer !== 'string' || !answer.trim() || answer.length > 3000 ||
+    if (typeof answer !== 'string' || !answer.trim() ||
         typeof view !== 'string' || (view !== 'none' && !Object.hasOwn(views, view)) ||
         typeof search !== 'string' || search.length > 100 || (view === 'lookup' && !search.trim())) {
       return error(502, 'Invalid assistant reply. Try rephrasing.')

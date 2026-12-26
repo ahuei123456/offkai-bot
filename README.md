@@ -192,7 +192,8 @@ When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and
 `OPENAI_MODEL` in `frontend/.env.local`. Keep keys server-side and out of source control.
 
 Anyone with the shared `ADMIN_KEY` can use the project's API credits when enabled.
-Each message makes one request with up to 2,000 output tokens. The frontend limits
+GPT-6 Luna uses medium reasoning effort. The app sets no output token or reply length
+limit. The model's own limits and a 45-second request timeout still apply. The frontend limits
 requests to 10 per minute across all staff per server process. Restarts reset this limit.
 
 Select an event in `/admin` and open **Assistant** while the scanner is off.
@@ -202,8 +203,10 @@ question to the editor. Close and reopen the panel to continue the conversation.
 **Review** filters the current roster locally. Staff use the existing controls
 to make changes. The model cannot modify registrations, mark payments or send messages.
 
-OpenAI receives the latest seven chat messages, including any names you type,
+OpenAI receives up to seven recent chat messages, including any names you type,
 plus dashboard counts, capacity, signup status, payment availability and event times.
+If a follow-up would exceed the 64 KiB request limit, the panel omits the oldest
+question and answer pairs from that request while keeping them visible in the chat.
 The app keeps the roster and payment proofs out of the automatic context.
 Chat lives in the open page and resets when switching events, starting the scanner
 or reloading. Requests use `store: false`. OpenAI's

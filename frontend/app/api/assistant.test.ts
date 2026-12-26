@@ -7,7 +7,7 @@ import type { Attendee } from '../lib/types'
 // @ts-expect-error TS5097: the Node test runner needs explicit extensions.
 import { compileRoutes } from '../../tests/helpers.ts'
 // @ts-expect-error TS5097: the Node test runner needs explicit extensions.
-import { dashboardTotals, matchesView } from '../lib/assistant.ts'
+import { assistantRequestBody, dashboardTotals, matchesView } from '../lib/assistant.ts'
 
 const attendee: Attendee = {
   user_id: '191524132624531458', display_name: 'PrivateName', username: 'PrivateHandle',
@@ -61,6 +61,22 @@ test('attendee number searches match exact primary or guest numbers, including i
   assert.ok(matchesView(unrelated, {}, { view: 'lookup', search: '@USER' }))
 })
 
+test('long replies stay in the panel while oversized follow-ups omit the oldest complete turns', () => {
+  const chat = [
+    { role: 'user', content: 'First question' },
+    { role: 'assistant', content: '祭'.repeat(22000) },
+    { role: 'user', content: 'Second question' },
+    { role: 'assistant', content: 'A'.repeat(4000) },
+    { role: 'user', content: 'Follow up' },
+  ] as const
+  const messages = [...chat]
+  const body = assistantRequestBody('Event', totals, messages)
+  assert.ok(Buffer.byteLength(body) <= 65536)
+  assert.deepEqual(JSON.parse(body).messages, chat.slice(2))
+  assert.deepEqual(messages, chat)
+  assert.deepEqual(JSON.parse(assistantRequestBody('Event', totals, messages.slice(0, 3))).messages, [chat[2]])
+})
+
 test('assistant is opt-in, scoped, bounded and only suggests known dashboard views', async t => {
   const output = compileRoutes({ prefix: '.assistant-' })
   const env = { ...process.env }
@@ -82,10 +98,11 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     }))
     const posts: RequestInit[] = []
     let view = 'waitlist'
+    let answer = 'Review the list.'
     globalThis.fetch = async (url, options) => {
       assert.equal(url, 'https://api.openai.com/v1/responses')
       posts.push(options!)
-      const text = JSON.stringify({ answer: 'Review the list.', view, search: '', command: 'delete' })
+      const text = JSON.stringify({ answer, view, search: '', command: 'delete' })
       return Response.json({ status: 'completed', output: [
         { type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text }] },
       ] })
@@ -118,6 +135,7 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     assert.doesNotMatch(String(post.body), /Private|private.png|191524132624531458|staff-key|project-key/)
     const payload = JSON.parse(String(post.body))
     assert.equal(payload.store, false)
+    assert.ok(!('max_output_tokens' in payload))
     assert.equal(payload.model, 'configured-model')
     assert.equal(payload.reasoning, undefined)
     const snapshot = JSON.parse(payload.instructions.split('\nDashboard snapshot ')[1])
@@ -127,6 +145,11 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
     view = 'none'
     assert.equal((await (await request({ messages: conversation })).json()).filter, null)
     assert.deepEqual(JSON.parse(String(posts[1].body)).input, conversation)
+    answer = '長'.repeat(4000)
+    assert.equal((await (await request()).json()).answer, answer)
+    const followUp = [conversation[0], { role: 'assistant', content: answer }, conversation[2]]
+    assert.equal((await request({ messages: followUp })).status, 200)
+    assert.deepEqual(JSON.parse(String(posts.at(-1)?.body)).input, followUp)
     view = 'delete'
     assert.equal((await request()).status, 502)
     await t.test('counts streamed bytes even with absent or understated Content-Length', async () => {
@@ -165,7 +188,7 @@ test('assistant is opt-in, scoped, bounded and only suggests known dashboard vie
   }
 })
 
-test('default model uses low reasoning effort and reports an exhausted output budget without retrying', async () => {
+test('Luna uses medium reasoning without an app cap and reports model limits without retrying', async () => {
   const output = compileRoutes({ prefix: '.assistant-budget-' })
   const env = { ...process.env }
   const original = globalThis.fetch
@@ -194,7 +217,8 @@ test('default model uses low reasoning effort and reports an exhausted output bu
       assert.equal(posts.length, before + 1)
       const payload = JSON.parse(String(posts[before].body))
       assert.equal(payload.model, 'gpt-6-luna')
-      assert.deepEqual(payload.reasoning, { effort: 'low' })
+      assert.ok(!('max_output_tokens' in payload))
+      assert.deepEqual(payload.reasoning, { effort: 'medium' })
     }
   } finally {
     globalThis.fetch = original

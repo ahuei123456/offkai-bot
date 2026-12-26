@@ -10,6 +10,18 @@ export const views = {
 }
 export type RosterView = { view: keyof typeof views; search: string }
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }
+export const MAX_BODY_BYTES = 64 * 1024
+
+// Drop whole turns from the outgoing history only. Keep the full answers in the panel.
+export function assistantRequestBody(eventName: string, totals: ReturnType<typeof dashboardTotals>, chat: ChatMessage[]) {
+  const messages = chat.slice(-7)
+  const encoder = new TextEncoder()
+  while (true) {
+    const body = JSON.stringify({ event_name: eventName, totals, messages })
+    if (messages.length <= 1 || encoder.encode(body).byteLength <= MAX_BODY_BYTES) return body
+    messages.splice(0, 2)
+  }
+}
 
 function missingNames(a: Attendee) {
   return a.extras_names.slice(0, a.extra_people).filter(n => n?.trim()).length < a.extra_people
