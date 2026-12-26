@@ -186,7 +186,7 @@ Running via Docker Compose automatically launches both the Discord bot and the N
 The assistant is off by default. To enable it in Compose, set `OFFKAI_ASSISTANT=true`
 and `OFFKAI_ASSISTANT_API_KEY` in the root `.env`, then run
 `docker compose up -d --build chibachanners-frontend`. Use a dedicated OpenAI project key.
-The optional `OFFKAI_ASSISTANT_MODEL` defaults to `gpt-5-mini`. Choose a model that supports
+The optional `OFFKAI_ASSISTANT_MODEL` defaults to `gpt-6-luna`. Choose a model that supports
 [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API.
 When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and optionally
 `OPENAI_MODEL` in `frontend/.env.local`. Keep keys server-side and out of source control.

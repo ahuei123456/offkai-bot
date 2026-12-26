@@ -184,7 +184,7 @@ test('default model uses low reasoning effort and reports an exhausted output bu
       method: 'POST', headers: { Authorization: 'Bearer staff-key' },
       body: JSON.stringify({ event_name: MOCK_EVENTS[0].event_name, totals, messages: [{ role: 'user', content: 'Hello' }] }),
     }))
-    for (const model of [undefined, '   ', '  gpt-5-mini  ']) {
+    for (const model of [undefined, '   ', '  gpt-6-luna  ']) {
       if (model === undefined) delete process.env.OPENAI_MODEL
       else process.env.OPENAI_MODEL = model
       const before = posts.length
@@ -193,7 +193,7 @@ test('default model uses low reasoning effort and reports an exhausted output bu
       assert.match((await response.json()).error, /output token limit/i)
       assert.equal(posts.length, before + 1)
       const payload = JSON.parse(String(posts[before].body))
-      assert.equal(payload.model, 'gpt-5-mini')
+      assert.equal(payload.model, 'gpt-6-luna')
       assert.deepEqual(payload.reasoning, { effort: 'low' })
     }
   } finally {
