@@ -17,6 +17,7 @@ from offkai_bot.alerts.task import CloseOffkaiTask
 from offkai_bot.config import get_config
 
 # Import only necessary data loaders for initial cache population
+from offkai_bot.data.attendance_history import start_history
 from offkai_bot.data.event import load_event_data
 from offkai_bot.data.ranking import load_rankings
 from offkai_bot.data.response import load_responses
@@ -103,6 +104,8 @@ class OffkaiClient(commands.Bot):
         # Load Data
         load_event_data()
         load_responses()  # Loads both attendees and waitlist
+        if get_config().get("OFFKAI_ASSISTANT"):
+            start_history()
         try:
             load_rankings()
         except (ValueError, TypeError, OSError):

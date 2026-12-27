@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from offkai_bot.config import get_config
 from offkai_bot.data import response as response_data
+from offkai_bot.data.attendance_history import record_headcounts
 from offkai_bot.data.encoders import DataclassJSONEncoder
 from offkai_bot.data.response import (
     EventData,
@@ -242,5 +243,6 @@ def replace_responses(new: dict[str, EventData]) -> str | None:
         shutil.copy2(file_path, backup_path)
     save_responses(new)
     response_data.RESPONSE_DATA_CACHE = new
+    record_headcounts()
     _log.warning("Responses data replaced by import (%d events). Backup: %s", len(new), backup_path)
     return backup_path

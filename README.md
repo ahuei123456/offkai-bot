@@ -185,7 +185,7 @@ Running via Docker Compose automatically launches both the Discord bot and the N
 
 The assistant is off by default. To enable it in Compose, set `OFFKAI_ASSISTANT=true`
 and `OFFKAI_ASSISTANT_API_KEY` in the root `.env`, then run
-`docker compose up -d --build chibachanners-frontend`. Use a dedicated OpenAI project key.
+`docker compose up -d --build chibachanners-frontend discord-offkai-bot`. Use a dedicated OpenAI project key.
 The optional `OFFKAI_ASSISTANT_MODEL` defaults to `gpt-6-luna`. Choose a model that supports
 [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs) on the Responses API.
 When running Next.js directly, set `OFFKAI_ASSISTANT=true`, `OPENAI_API_KEY` and optionally
@@ -213,11 +213,40 @@ question to the editor. Close and reopen the panel to continue the conversation.
 **Review** filters the current roster locally. Staff use the existing controls
 to make changes. The model cannot modify registrations, mark payments or send messages.
 
+Each reply can request one read-only report. The application validates the request and
+computes the results locally. Report cards are snapshots. **Review** applies the same
+criteria to the current roster, so counts can change as other staff work.
+
+- **Roster search** combines guest counts, name or number, missing names, payment status,
+  registration time and arrival filters. Try “Group paid registrations still waiting to check in by party size.”
+- **Payment audit** separates proof awaiting review, missing proof, missing method and unknown status.
+  **Event readiness** adds seating capacity, check-in and guest-name issues.
+- **Waitlist preview** simulates a capacity change in queue order, keeping parties together
+  and respecting the closed attendance count. Try “What if we add five seats?”
+- **Drink summary** counts recorded choices for confirmed people. **Check-in analytics**
+  counts people arriving in a rolling window using current registrations only.
+- **Event comparison** uses the most recent earlier event that has started and has roster data.
+  Archived events and interest checks are excluded. **Registration insights** counts recent
+  retained signups, group sizes and primary registrants with previous check-ins. An absent
+  check-in cannot establish that someone is a first-time participant.
+- **Possible duplicates** flags shared attendee or guest names across registrations for review.
+  **Broadcast drafts** pair a draft with a local audience preview. Try “Draft a bilingual
+  reminder for unpaid groups without proof.”
+
+With `OFFKAI_ASSISTANT=true` in the **bot** environment, the bot also records headcount
+changes in `attendance-history.json` beside `responses.json`. This optional file contains
+event names, UTC timestamps, capacity, confirmed people and waitlisted people. Recording
+starts at bot startup and runs after successful changes. History failures do not block
+registration. Insights show the first observed full time in JST and net waitlist change
+when a baseline exists. Earlier changes and gaps in recording cannot be reconstructed.
+Mock mode ignores this file. The bot does not need an OpenAI key.
+
 For accepted requests, OpenAI receives up to seven recent chat messages, including any names you type,
 plus dashboard counts, capacity, signup status, payment availability and event times.
 If a follow-up would exceed the 64 KiB request limit, the panel omits the oldest
 question and answer pairs from that request while keeping them visible in the chat.
-The app keeps the roster and payment proofs out of the automatic context.
+The app keeps the roster, payment proofs, report results and earlier event records out of
+the automatic context, including on follow-ups.
 Chat lives in the open page and resets when switching events, starting the scanner
 or reloading. Requests use `store: false`. OpenAI's
 [data retention policies](https://developers.openai.com/api/docs/guides/your-data) still apply.

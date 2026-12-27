@@ -4,6 +4,8 @@ import { MOCK_EVENTS } from '../mock'
 import { parseEventParam } from '../validation'
 import { assistantEnabled } from './config'
 import { checkRelevance } from './relevance'
+import { toolSchema, validTool } from '../../lib/assistantTools'
+import { eventHistory } from './history'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -51,16 +53,33 @@ Use lookup for one person, waitlist for promotions, pending for outstanding chec
 checked for arrivals, missing for missing guest names, unpaid for outstanding payments,
 or none when no list is needed. Search is an optional name, handle or number copied
 from the user, required for lookup. Leave it empty to show a whole list.
-You cannot see individual records or search results. Never invent them.`
+You cannot see individual records or tool results. Never invent them. A local report appears below your
+answer. For tool requests briefly introduce the report in the user's language without guessing results.
+Choose one tool, or null for ordinary chat and simple views. For tools set view to none.
+query_roster: combine roster, payment, arrival, name completeness, guest counts, rolling time windows,
+sorting and grouping. Use search only for a person or number supplied by the user. Default to attending,
+any arrival/payment/names, 0 through 5 guests (excluding primary), 0 minutes for no time constraint,
+roster sort, no grouping. Solo means maxGuests 0. Arrival and payment filters require roster attending.
+For waitlist or both, set arrival and payment to any and checkedMinutes to 0.
+Payment review means unpaid with proof. no_proof means unpaid without proof and not awaiting method.
+draft_broadcast: answer with just the requested message, using the same filters for its intended audience.
+payment_audit: confirmed payment breakdown. event_health: event briefing or readiness.
+simulate_waitlist: hypothetical FIFO promotion. For extra seats use add, for absolute capacity use set,
+otherwise current with seats 0. drink_summary: confirmed choices by drink, no alcohol classification.
+checkin_analytics: arrival rate (default 15 minutes). registration_insights: signup trends, group sizes,
+prior check-ins, first observed full or net waitlist change (default 1440 minutes).
+compare_events: compare turnout to the previous accessible started event only.
+find_duplicates: possible matching names across registrations. No tool sends messages or writes data.`
 
 const format = {
   type: 'json_schema', name: 'offkai_reply', strict: true,
   schema: {
-    type: 'object', additionalProperties: false, required: ['answer', 'view', 'search'],
+    type: 'object', additionalProperties: false, required: ['answer', 'view', 'search', 'tool'],
     properties: {
       answer: { type: 'string' },
       view: { type: 'string', enum: ['none', ...Object.keys(views)] },
       search: { type: 'string' },
+      tool: toolSchema,
     },
   },
 }
@@ -133,11 +152,23 @@ export async function POST(request: Request) {
     const message = result.output?.find((item: { type: string }) => item.type === 'message')
     const text = message?.content?.find((part: { type: string }) => part.type === 'output_text')?.text
     if (result.status !== 'completed' || !text) return error(502, 'No complete answer. Try a shorter question.')
-    const { answer, view, search } = JSON.parse(text)
+    const { answer, view, search, tool } = JSON.parse(text)
     if (typeof answer !== 'string' || !answer.trim() ||
         typeof view !== 'string' || (view !== 'none' && !Object.hasOwn(views, view)) ||
         typeof search !== 'string' || search.length > 100 || (view === 'lookup' && !search.trim())) {
       return error(502, 'Invalid assistant reply. Try rephrasing.')
+    }
+    if (tool != null) {
+      if (!validTool(tool)) return error(502, 'Invalid report request. Try rephrasing.')
+      const now = Date.now()
+      const history = tool.name === 'compare_events' || tool.name === 'registration_insights'
+        ? eventHistory(event, events, now, tool.name === 'registration_insights' ? tool.minutes : undefined)
+        : undefined
+      return Response.json({ answer, filter: null, search: search.trim(), context: {
+        tool, now, history, capacity: snapshot.capacity, starts: snapshot.starts ?? null,
+        paymentsEnabled: snapshot.paymentsEnabled,
+        closedCount: 'closed_attendance_count' in event ? event.closed_attendance_count ?? null : null,
+      } })
     }
     return Response.json({ answer, filter: view === 'none' ? null : { view, search: search.trim() } })
   } catch (failure) {

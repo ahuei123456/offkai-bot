@@ -1,7 +1,7 @@
 'use client'
 import { useCallback } from 'react'
 import { AdminAssistant } from '../components/admin/AdminAssistant'
-import { matchesView, views } from '../lib/assistant'
+import { reviewLabel, reviewRows } from '../lib/assistant'
 import { useAdminData } from '../hooks/useAdminData'
 import { useScanner } from '../hooks/useScanner'
 import { AdminLogin } from '../components/admin/AdminLogin'
@@ -39,7 +39,7 @@ export default function AdminPage() {
     )
   }
 
-  const matches = review && data.attendees.filter(a => data.isSticky(a) || matchesView(a, data.checkins, review))
+  const matches = review && reviewRows(data.attendees, data.checkins, review, data.isSticky)
   const attending = matches ? matches.filter(a => a.status === 'attending') : data.filtered
   const waiting = matches ? matches.filter(a => a.status === 'waitlist') : data.waitlist
   return (
@@ -61,7 +61,7 @@ export default function AdminPage() {
       />
 
       {review ? <div className="flex items-center justify-between gap-3 p-4 text-sm font-black">
-        <span className="break-words">{views[review.view]} {review.search} · {matches?.length} registrations</span>
+        <span className="break-words">{reviewLabel(review)} · {matches?.length} registrations</span>
         <button className="brand-action-alt shrink-0 rounded-xl px-3 py-2" onClick={() => changeReview(null)}>Back to roster</button>
       </div> : <FilterBar
         filter={data.filter}
