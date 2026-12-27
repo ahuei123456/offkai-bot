@@ -9,6 +9,7 @@ from typing import Any, cast
 # Use relative imports for sibling modules within the package
 from offkai_bot.config import get_config
 from offkai_bot.data.atomic import atomic_write_json, backup_corrupted_file
+from offkai_bot.data.attendance_history import record_headcounts
 from offkai_bot.data.encoders import DataclassJSONEncoder
 from offkai_bot.data.response import (
     Response,
@@ -297,6 +298,8 @@ def persist_event_changes(event: Event, **changes: Any) -> Event:
     save_event_data([staged if current is event else current for current in events])
     for name in changes:
         setattr(event, name, getattr(staged, name))
+    if "max_capacity" in changes:
+        record_headcounts(event.event_name)
     return event
 
 
@@ -382,6 +385,7 @@ def add_event(
     events_cache = load_event_data()
     save_event_data([*events_cache, new_event])
     events_cache.append(new_event)
+    record_headcounts(event_name)
     _log.info("Event '%s' persisted.", event_name)
     return new_event
 

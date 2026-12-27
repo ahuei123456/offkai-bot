@@ -13,6 +13,7 @@ export interface Event {
   archived: boolean
   drinks: string[]
   max_capacity: number | null
+  closed_attendance_count?: number | null
   // Non-binding interest gauges; excluded from the check-in admin UI.
   interest_check?: boolean
   signup_form?: { fields: string[]; payment_methods: Record<string, string>; payment_instructions_jp?: Record<string, string> } | null
@@ -123,13 +124,14 @@ export function readResponses(strict = false): BotResponses {
   }
 }
 
-export function readCheckins(): CheckinRecord[] {
+export function readCheckins(strict = false): CheckinRecord[] {
   const filePath = getCheckinsFilePath()
   if (!fs.existsSync(filePath)) return []
   try {
     const data = fs.readFileSync(filePath, 'utf8')
     return parseBotJson<CheckinRecord[]>(data)
   } catch (e) {
+    if (strict) throw e
     console.error('Error reading checkins:', e)
     return []
   }

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 # Use relative imports for sibling modules within the package
 from offkai_bot.config import get_config
 from offkai_bot.data.atomic import atomic_write_json, backup_corrupted_file
+from offkai_bot.data.attendance_history import record_headcounts
 from offkai_bot.data.encoders import DataclassJSONEncoder
 from offkai_bot.errors import (
     DuplicateResponseError,
@@ -870,6 +871,7 @@ def _commit_event_data(event_name: str, staged: EventData, all_data: dict[str, E
         ensure_ascii=False,
     )
     all_data[event_name] = staged
+    record_headcounts(event_name)
 
 
 def promote_waitlist_response(
