@@ -59,7 +59,8 @@ Choose one tool, or null for ordinary chat and simple views. For tools set view 
 query_roster: combine roster, payment, arrival, name completeness, guest counts, rolling time windows,
 sorting and grouping. Use search only for a person or number supplied by the user. Default to attending,
 any arrival/payment/names, 0 through 5 guests (excluding primary), 0 minutes for no time constraint,
-roster sort, no grouping. Solo means maxGuests 0. Checked or pending arrival requires attending.
+roster sort, no grouping. Solo means maxGuests 0. Arrival and payment filters require roster attending.
+For waitlist or both, set arrival and payment to any and checkedMinutes to 0.
 Payment review means unpaid with proof. no_proof means unpaid without proof and not awaiting method.
 draft_broadcast: answer with just the requested message, using the same filters for its intended audience.
 payment_audit: confirmed payment breakdown. event_health: event briefing or readiness.

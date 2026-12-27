@@ -1,5 +1,5 @@
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
@@ -44,6 +44,18 @@ def test_observes_committed_changes_only(observations):
     for row in data["Dinner"]:
         assert set(row) == {"at", "confirmed", "waiting", "capacity"}
         assert datetime.fromisoformat(row["at"]).tzinfo == UTC
+
+
+def test_backward_clock_step_preserves_order_across_restart(observations):
+    history.start_history()
+    first = json.loads(observations.read_text())["Dinner"][0]
+    with patch.object(history, "datetime", wraps=datetime) as clock:
+        clock.now.return_value = datetime.fromisoformat(first["at"]) - timedelta(seconds=1)
+        history.start_history()
+        event.persist_event_changes(event.get_event("Dinner"), max_capacity=4)
+    rows = json.loads(observations.read_text())["Dinner"]
+    assert [row["capacity"] for row in rows] == [3, 4]
+    assert rows[1]["at"] == first["at"]
 
 
 def test_optional_history_failure_does_not_fail_registration_or_overwrite_corrupt_file(observations):

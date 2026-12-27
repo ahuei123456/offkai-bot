@@ -96,8 +96,9 @@ export function runReport(ctx: ToolContext, attendees: Attendee[], checkins: Rec
       if (!duplicates && tool.groupBy !== 'none') {
         lines.push(...counts(matches.map(a => {
           if (tool.groupBy === 'size') return 'Group size ' + (1 + a.extra_people)
+          if (a.status === 'waitlist') return 'Waitlisted'
           if (tool.groupBy === 'payment') return payments[paymentState(a)]
-          return a.status === 'waitlist' ? 'Waitlisted' : checkins[a.user_id] ? 'Checked in' : 'Pending arrival'
+          return checkins[a.user_id] ? 'Checked in' : 'Pending arrival'
         })))
       }
       return { title: duplicates ? 'Possible duplicates' : draft ? 'Draft audience' : 'Roster results',

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { assistantRequestBody, dashboardTotals, reviewLabel, type ChatMessage, type RosterView } from '../../lib/assistant'
 import { runReport, type Report } from '../../lib/assistantReports'
 import type { Attendee, CheckinRecord } from '../../lib/types'
@@ -24,11 +24,14 @@ export function AdminAssistant({ adminKey, eventName, attendees, checkins, onRev
   const transcript = useRef<HTMLDivElement>(null)
   const composer = useRef<HTMLTextAreaElement>(null)
   const request = useRef<AbortController | null>(null)
+  const latest = useRef({ attendees, checkins })
   const [messages, setMessages] = useState<Turn[]>([])
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  // A poll can replace both inputs while a reply is in flight.
+  useLayoutEffect(() => { latest.current = { attendees, checkins } }, [attendees, checkins])
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
     const log = transcript.current
@@ -69,7 +72,9 @@ export function AdminAssistant({ adminKey, eventName, attendees, checkins, onRev
         setDraft(prompt)
         return
       }
-      const report = result.context ? runReport(result.context, attendees, checkins, result.search) : undefined
+      const report = result.context
+        ? runReport(result.context, latest.current.attendees, latest.current.checkins, result.search)
+        : undefined
       setMessages([...next, { role: 'assistant', content: result.answer, report, filter: result.filter }])
     } catch {
       if (!controller.signal.aborted) {

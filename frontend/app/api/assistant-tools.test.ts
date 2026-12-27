@@ -3,14 +3,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
-import type { Attendee } from '../lib/types'
+import ts from 'typescript'
+import type { Attendee, CheckinRecord } from '../lib/types'
 import type { AssistantTool, RosterQuery, ToolContext } from '../lib/assistantTools'
 // @ts-expect-error TS5097: the Node test runner needs explicit extensions.
 import { compileRoutes } from '../../tests/helpers.ts'
 // @ts-expect-error TS5097: the Node test runner needs explicit extensions.
 import { assistantRequestBody, dashboardTotals, reviewRows } from '../lib/assistant.ts'
 // @ts-expect-error TS5097: the Node test runner needs explicit extensions.
-import { validTool } from '../lib/assistantTools.ts'
+import { toolSchema, validTool } from '../lib/assistantTools.ts'
 
 const now = Date.parse('2026-03-01T00:00:00Z')
 const iso = (minutes: number) => new Date(now - minutes * 60000).toISOString()
@@ -40,6 +41,95 @@ test('only bounded, coherent requests can invoke reports', () => {
   }
 })
 
+test('payment filters are restricted to confirmed groups for searches and draft audiences', () => {
+  for (const name of ['query_roster', 'draft_broadcast']) {
+    for (const roster of ['waitlist', 'both']) {
+      assert.ok(validTool({ ...query, name, roster }))
+      for (const payment of ['paid', 'unpaid', 'review', 'no_proof', 'needs_method', 'unknown']) {
+        assert.equal(validTool({ ...query, name, roster, payment }), false)
+        assert.ok(validTool({ ...query, name, payment }))
+      }
+    }
+  }
+})
+
+test('structured output ranges match runtime validation for report windows and seat changes', () => {
+  type Field = { enum?: string[]; minimum?: number; maximum?: number }
+  const variants: { type: string; properties?: Record<string, Field> }[] = toolSchema.anyOf
+  const accepts = (input: Record<string, string | number>) => variants.some(({ properties }) =>
+    properties && Object.entries(input).every(([key, value]) => {
+      const rule = properties[key]
+      if (typeof value === 'string') return rule?.enum?.includes(value)
+      return rule && value >= rule.minimum! && value <= rule.maximum!
+    }))
+  for (const name of ['registration_insights', 'checkin_analytics']) {
+    for (const minutes of [0, 1, 525600, 525601]) {
+      const request = { name, minutes }
+      assert.equal(accepts(request), minutes > 0 && minutes <= 525600)
+      assert.equal(validTool(request), accepts(request))
+    }
+  }
+  for (const mode of ['current', 'add', 'set']) {
+    for (const seats of [0, 1, 5, 1000000, 1000001]) {
+      const request = { name: 'simulate_waitlist', mode, seats }
+      assert.equal(accepts(request), mode === 'current' ? seats === 0 : seats > 0 && seats <= 1000000)
+      assert.equal(validTool(request), accepts(request))
+    }
+  }
+  assert.ok(accepts(query))
+  assert.equal(accepts({ ...query, roster: 'both', payment: 'unpaid' }), false)
+  assert.equal(accepts({ ...query, name: 'draft_broadcast', roster: 'waitlist', payment: 'no_proof' }), false)
+})
+
+test('a dashboard refresh during a request updates both the roster and arrivals used by the panel', async t => {
+  const output = compileRoutes({ prefix: '.assistant-panel-' })
+  t.after(() => fs.rmSync(output, { recursive: true, force: true }))
+  // Preserve hook state across renders while the assistant response is deferred.
+  fs.writeFileSync(path.join(output, 'react.js'), `
+    const slots = []
+    let i
+    export function begin() { i = 0 }
+    export function useState(initial) {
+      const key = i++
+      if (!(key in slots)) slots[key] = initial
+      return [slots[key], value => slots[key] = value]
+    }
+    export function useRef(initial) { return slots[i++] ??= { current: initial } }
+    export function useEffect(effect) { effect() }
+    export const useLayoutEffect = useEffect
+  `)
+  const code = ts.transpileModule(fs.readFileSync('app/components/admin/AdminAssistant.tsx', 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText.replaceAll("from 'react'", "from './react.js'").replace(/'\.\.\/\.\.\/lib\/(\w+)'/g, "'./lib/$1.js'")
+  fs.writeFileSync(path.join(output, 'panel.js'), code)
+  const { begin } = await import(pathToFileURL(path.join(output, 'react.js')).href)
+  const { AdminAssistant } = await import(pathToFileURL(path.join(output, 'panel.js')).href)
+  function render(attendees: Attendee[], checkins: Record<string, CheckinRecord>) {
+    begin()
+    return AdminAssistant({ adminKey: 'staff', eventName: 'Event', attendees, checkins, onReview() {} })
+  }
+  type Element = { type: string; props: { children: unknown; onClick: () => Promise<void> } }
+  function elements(node: unknown, tag: string): Element[] {
+    if (Array.isArray(node)) return node.flatMap(child => elements(child, tag))
+    if (!node || typeof node !== 'object' || !('props' in node)) return []
+    const element = node as Element
+    return element.type === tag ? [element] : elements(element.props.children, tag)
+  }
+  let respond!: (response: Response) => void
+  t.mock.method(globalThis, 'fetch', () => new Promise<Response>(resolve => { respond = resolve }))
+  const starter = elements(render([solo], {}), 'button').find(b => b.props.children === 'How fast are people checking in?')
+  assert.ok(starter)
+  const pending = starter.props.onClick()
+  render(roster, checks)
+  respond(Response.json({ answer: 'Arrivals', context: { tool: { name: 'checkin_analytics', minutes: 15 }, now } }))
+  await pending
+  const tree = render(roster, checks)
+  const values = elements(tree, 'dd')
+  const lines = new Map(elements(tree, 'dt').map((label, i) => [label.props.children, values[i].props.children]))
+  assert.equal(lines.get('People arriving'), 3)
+  assert.equal(lines.get('Still expected'), 1)
+})
+
 test('reports and review actions use the same local records and keep them out of chat history', async t => {
   const output = compileRoutes({ prefix: '.reports-' })
   t.after(() => fs.rmSync(output, { recursive: true, force: true }))
@@ -62,6 +152,9 @@ test('reports and review actions use the same local records and keep them out of
   assert.equal(Object.fromEntries(audit.lines)['Unknown payment (groups)'], 1)
   const unpaid = run({ ...query, payment: 'unpaid' }, {}, [...roster, unknown])
   assert.deepEqual(reviewRows([...roster, unknown], checks, unpaid.reviews![0]), [primary])
+  const mixed = run({ ...query, roster: 'both', groupBy: 'payment' }, {},
+    [solo, { ...waiting, payment: { paid: false, proof: null } }])
+  assert.deepEqual(mixed.lines.slice(2), [['Paid', 1], ['Waitlisted', 1]])
   assert.equal(run({ name: 'payment_audit' }, { paymentsEnabled: false }).lines.length, 0)
   assert.equal(Object.fromEntries(run({ name: 'event_health' }).lines)['Missing guest names (groups)'], 1)
   assert.deepEqual(run({ name: 'drink_summary' }).lines, [['Selections', 3], ['Tea', 2], ['Beer', 1]])
@@ -89,6 +182,28 @@ test('reports and review actions use the same local records and keep them out of
   assert.match(run({ name: 'simulate_waitlist', mode: 'set', seats: 4 }).note!, /cannot be reduced/)
 })
 
+test('observation windows respect append order through clock steps and exclude writes after the snapshot', async t => {
+  const output = compileRoutes({ prefix: '.history-clock-' })
+  const env = { ...process.env }
+  t.after(() => { process.env = env; fs.rmSync(output, { recursive: true, force: true }) })
+  Object.assign(process.env, { BOT_DATA_DIR: output, MOCK_MODE: 'false' })
+  const { eventHistory } = await import(pathToFileURL(path.join(output, 'api/assistant/history.js')).href)
+  const current = { event_name: 'Today', event_datetime: iso(-60), archived: false }
+  const read = (rows: object[]) => {
+    fs.writeFileSync(path.join(output, 'attendance-history.json'), JSON.stringify({ Today: rows }))
+    return eventHistory(current, [current], now, 60).observations
+  }
+  const first = { at: iso(120), waiting: 3, confirmed: 2, capacity: 4 }
+  const full = { ...first, at: iso(10), waiting: 1, confirmed: 4 }
+  const concurrent = { ...full, at: new Date(now + 1).toISOString(), waiting: 7 }
+  assert.deepEqual(read([first, full, concurrent]), { since: first.at, firstFull: full.at, waitlistChange: -2 })
+  assert.deepEqual(read([first, concurrent]), { since: first.at, firstFull: null, waitlistChange: 0 })
+  assert.equal(read([concurrent]), undefined)
+  const step = { ...full, at: new Date(Date.parse(full.at) - 1000).toISOString(), waiting: 2 }
+  assert.deepEqual(read([first, full, step]), { since: first.at, firstFull: full.at, waitlistChange: -1 })
+  assert.equal(read([first, full, first]), undefined)
+})
+
 test('admin route authorizes and validates tools, joins only eligible events, and never sends history upstream', async t => {
   const output = compileRoutes({ prefix: '.report-route-' })
   const env = { ...process.env }
@@ -102,6 +217,9 @@ test('admin route authorizes and validates tools, joins only eligible events, an
   const records = { attendees: [{ ...primary, timestamp: iso(1440) }, { ...solo, timestamp: iso(1441) }], waitlist: [] }
   save('responses', { PrivatePast: records, Today: records, Hidden: records, Poll: records })
   save('checkins', [{ ...checks['1'], event_name: 'PrivatePast' },
+    { ...checks['1'], event_name: 'PrivatePast' },
+    { ...checks['1'], event_name: 'PrivatePast', registration_timestamp: iso(1500) },
+    { ...checks['1'], event_name: 'PrivatePast', registration_timestamp: undefined },
     { ...checks['1'], user_id: '2', event_name: 'PrivatePast' }])
   const first = new Date(Date.now() - 86400000 * 2).toISOString()
   const last = new Date(Date.now() - 5000).toISOString()
@@ -141,6 +259,8 @@ test('admin route authorizes and validates tools, joins only eligible events, an
   assert.equal((await ask()).status, 404)
   process.env.MOCK_MODE = 'false'
   tool = { name: 'remove' }
+  assert.equal((await ask()).status, 502)
+  tool = { ...query, name: 'draft_broadcast', roster: 'both', payment: 'unpaid' }
   assert.equal((await ask()).status, 502)
   assert.doesNotMatch(payloads.join(''), /Private|private.png|Hidden|primary_id/)
   assert.doesNotMatch(JSON.stringify(context), /PrivateName|PrivateHandle|private.png|user_id/)

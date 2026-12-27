@@ -46,7 +46,7 @@ def record_headcounts(event_name: str | None = None) -> None:
         if EVENT_DATA_CACHE is None or RESPONSE_DATA_CACHE is None:
             return
         staged = _history.copy()
-        now = datetime.now(UTC).isoformat()
+        now = datetime.now(UTC)
         changed = False
         for event in EVENT_DATA_CACHE:
             name = event.event_name
@@ -61,7 +61,9 @@ def record_headcounts(event_name: str | None = None) -> None:
             rows = staged.get(name, [])
             if rows and all(rows[-1].get(key) == value for key, value in counts.items()):
                 continue
-            staged[name] = [*rows, {"at": now, **counts}]
+            # Keep each event in commit order even if the system clock steps back.
+            at = max(now, datetime.fromisoformat(rows[-1]["at"])) if rows else now
+            staged[name] = [*rows, {"at": at.isoformat(), **counts}]
             changed = True
         if changed:
             atomic_write_json(str(_path()), staged, ensure_ascii=False)
